@@ -1,0 +1,525 @@
+import { useState, useEffect, type CSSProperties } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  House,
+  LayoutGrid,
+  Search,
+  Settings,
+  Moon,
+  Sun,
+  CalendarDays,
+  ChevronRight,
+  Plus,
+  Pencil,
+  Star,
+  Download,
+  Upload,
+  RotateCcw,
+  Monitor,
+  ArrowUpRight,
+  EyeOff,
+  Layers,
+  SlidersHorizontal,
+} from "lucide-react";
+import {
+  read,
+  initial,
+  key,
+  schema,
+  icons,
+  colors,
+  type Group,
+  type Tool,
+  type State,
+} from "./model";
+import { Editor } from "./Editor";
+import { Summaries } from "./api";
+import { Sheet, Sort, Button } from "./ui";
+import "./style.css";
+const pages = ["首頁", "全部工具", "搜尋", "設定"];
+function Badge({ x }: { x: Group }) {
+  const I = icons[x.icon];
+  return (
+    <span
+      className="badge"
+      style={{ "--tone": colors[x.color] } as CSSProperties}
+    >
+      <I />
+    </span>
+  );
+}
+function App() {
+  const [s, set] = useState(read),
+    [page, P] = useState(0),
+    [mode, M] = useState(""),
+    [edit, E] = useState<Group | Tool>(),
+    [query, Q] = useState(""),
+    [filter, F] = useState(""),
+    [date, D] = useState(new Date());
+  const [night, N] = useState(
+    matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+  useEffect(() => {
+    const m = matchMedia("(prefers-color-scheme: dark)"),
+      fn = () => N(m.matches);
+    m.addEventListener("change", fn);
+    const id = setInterval(() => D(new Date()), 15000);
+    return () => {
+      clearInterval(id);
+      m.removeEventListener("change", fn);
+    };
+  }, []);
+  const dark = s.theme === "系統" ? night : s.theme === "深色";
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+  }, [dark]);
+  function save(p: Partial<State>) {
+    const next = { ...s, ...p };
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      alert("無法寫入本機空間，請先匯出備份。");
+    }
+    set(next);
+  }
+  const { tools, groups, favorites } = s;
+  const fav = favorites.map((id) => tools.find((t) => t.id === id)!);
+  function go(i: number, f = "") {
+    P(i);
+    F(f);
+    Q("");
+    M("");
+    window.scrollTo(0, 0);
+  }
+  function add(group = false) {
+    const g = groups.find((x) => x.id === filter) || groups[0],
+      base = { name: "", icon: 34, id: "", color: 3 };
+    E(
+      group || !g
+        ? base
+        : {
+            ...base,
+            icon: 30,
+            color: g.color,
+            cat: g.id,
+            hidden: false,
+            description: "",
+            blank: true,
+            url: "",
+          },
+    );
+  }
+  function launch(t: Tool, big = false) {
+    const body = (
+      <>
+        <Badge x={t} />
+        <span className="min-w-0 truncate">
+          {t.name}
+          {big && (
+            <small>{t.url ? t.description || "開啟網站" : "尚未設定"}</small>
+          )}
+        </span>
+        {!big && (t.url ? <ArrowUpRight /> : <small>尚未設定</small>)}
+      </>
+    );
+    const props = {
+      className: big ? "quick panel" : "row",
+      title: t.description || t.name,
+    };
+    return t.url ? (
+      <a
+        {...props}
+        key={t.id}
+        href={t.url}
+        target={t.blank ? "_blank" : "_self"}
+        rel="noopener noreferrer"
+      >
+        {body}
+      </a>
+    ) : (
+      <button {...props} key={t.id} onClick={() => E(t)}>
+        {body}
+      </button>
+    );
+  }
+  const h = date.getHours();
+  const visible = tools.filter((t) => !t.hidden);
+  const results = visible.filter((t) =>
+    (
+      t.name +
+      " " +
+      t.description +
+      " " +
+      groups.find((g) => g.id === t.cat)?.name
+    )
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  );
+  const manage = (x: Group | Tool) => (
+    <>
+      <button
+        className="grow justify-start overflow-hidden"
+        onClick={() => E(x)}
+      >
+        <Badge x={x} />
+        <span className="truncate">{x.name}</span>
+        {"hidden" in x && x.hidden && <EyeOff />}
+      </button>
+      {"cat" in x && (
+        <button
+          aria-label="切換收藏"
+          onClick={() =>
+            save({
+              favorites: favorites.includes(x.id)
+                ? favorites.filter((i) => i !== x.id)
+                : [...favorites, x.id],
+            })
+          }
+        >
+          <Star
+            fill={favorites.includes(x.id) ? "#f6b83f" : "none"}
+            stroke={favorites.includes(x.id) ? "#f6b83f" : "currentColor"}
+          />
+        </button>
+      )}
+      <button aria-label="編輯" onClick={() => E(x)}>
+        <Pencil />
+      </button>
+    </>
+  );
+  const settings = (
+    <div className="settings">
+      <h2>外觀</h2>
+      <div className="panel flex p-2">
+        {(["系統", "淺色", "深色"] as const).map((theme, i) => {
+          const I = [Monitor, Sun, Moon][i];
+          return (
+            <Button
+              key={theme}
+              className={"flex-1 " + (s.theme === theme ? "active" : "")}
+              onClick={() => save({ theme })}
+            >
+              <I />
+              {i ? theme : "跟隨系統"}
+            </Button>
+          );
+        })}
+      </div>
+      <h2>個人化</h2>
+      <div className="panel">
+        {["管理工具", "管理分類", "編輯常用工具"].map((a, i) => {
+          const I = [LayoutGrid, Layers, Star][i];
+          return (
+            <button className="row" key={a} onClick={() => M(a)}>
+              <I />
+              {a}
+              <ChevronRight />
+            </button>
+          );
+        })}
+      </div>
+      <h2>資料與備份</h2>
+      <div className="panel">
+        <button
+          className="row"
+          onClick={() => {
+            const a = document.createElement("a");
+            a.download = "adam-backup.json";
+            a.href = URL.createObjectURL(
+              new Blob([JSON.stringify(s, null, 2)], {
+                type: "application/json",
+              }),
+            );
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+          }}
+        >
+          <Download />
+          匯出 JSON 備份
+        </button>
+        <button
+          className="row"
+          onClick={() => document.getElementById("file")?.click()}
+        >
+          <Upload />
+          匯入 JSON 備份
+        </button>
+        <input
+          hidden
+          id="file"
+          type="file"
+          accept=".json"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            try {
+              const data = schema.parse(JSON.parse(await file.text()));
+              if (confirm("以備份覆蓋目前設定？")) save(data);
+            } catch {
+              alert("備份格式或網址無效，未變更設定。");
+            }
+          }}
+        />
+        <button
+          className="row danger"
+          onClick={() =>
+            confirm("還原預設設定會清除所有自訂內容，確定繼續？") &&
+            save(initial)
+          }
+        >
+          <RotateCcw />
+          還原預設設定
+        </button>
+      </div>
+      <p>設定僅保存在此瀏覽器，請定期備份。請勿儲存密碼、金鑰或敏感資料。</p>
+    </div>
+  );
+  return (
+    <>
+      <header>
+        <div className="wrap bar">
+          <button className="brand" onClick={() => go(0)}>
+            <img width="34" src="/logo.svg" />
+            Adam OS
+          </button>
+          <nav>
+            {pages.map((a, i) => {
+              const I = [House, LayoutGrid, Search, Settings][i];
+              return (
+                <Button
+                  key={a}
+                  className={i === page ? "active" : ""}
+                  onClick={() => go(i)}
+                >
+                  <I />
+                  {a}
+                </Button>
+              );
+            })}
+          </nav>
+          <div className="flex items-center gap-4">
+            <button
+              aria-label="切換主題"
+              onClick={() => save({ theme: dark ? "淺色" : "深色" })}
+            >
+              {dark ? <Sun /> : <Moon />}
+            </button>
+            <button
+              className="avatar"
+              aria-label="個人設定"
+              onClick={() => go(3)}
+            >
+              A
+            </button>
+          </div>
+        </div>
+      </header>
+      <main className="wrap" key={page}>
+        {page === 0 ? (
+          <>
+            <div className="hero">
+              <h1>{h < 12 ? "早安" : h < 18 ? "午安" : "晚安"}，Adam</h1>
+              <div className="flex items-center gap-2">
+                <CalendarDays />
+                {date.getFullYear()} 年 {date.getMonth() + 1} 月{" "}
+                {date.getDate()} 日　星期{"日一二三四五六"[date.getDay()]}
+              </div>
+            </div>
+            <Summaries />
+            <div className="bar section">
+              <h2>常用工具</h2>
+              <button onClick={() => M("編輯常用工具")}>
+                <Pencil />
+                編輯
+              </button>
+            </div>
+            <div className="favorites">
+              {fav.filter((t) => !t.hidden).map((t) => launch(t, true))}
+              {!fav.some((t) => !t.hidden) && (
+                <Button className="panel" onClick={() => M("編輯常用工具")}>
+                  <Plus />
+                  加入常用工具
+                </Button>
+              )}
+            </div>
+            <div className="bar section">
+              <h2>工具分類</h2>
+              <button onClick={() => go(1)}>
+                全部工具
+                <ChevronRight />
+              </button>
+            </div>
+            <div className="categories">
+              {groups.map((g) => (
+                <section className="panel category" key={g.id}>
+                  <button className="heading" onClick={() => go(1, g.id)}>
+                    <Badge x={g} />
+                    <strong className="truncate">{g.name}</strong>
+                    <ChevronRight />
+                  </button>
+                  {visible.filter((t) => t.cat === g.id).map((t) => launch(t))}
+                </section>
+              ))}
+              <button className="new" onClick={() => add(true)}>
+                <Plus />
+                新增分類
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="bar">
+              <h1>{pages[page]}</h1>
+              {page === 1 && (
+                <div className="flex gap-2">
+                  <Button className="panel" onClick={() => M("管理工具")}>
+                    <SlidersHorizontal />
+                    管理
+                  </Button>
+                  <Button variant="primary" onClick={() => add()}>
+                    <Plus />
+                    新增
+                  </Button>
+                </div>
+              )}
+            </div>
+            {page === 3 ? (
+              settings
+            ) : (
+              <>
+                {page === 2 ? (
+                  <input
+                    autoFocus
+                    type="search"
+                    className="my-5"
+                    placeholder="搜尋工具、分類或描述"
+                    value={query}
+                    onChange={(e) => Q(e.target.value)}
+                  />
+                ) : (
+                  <div className="tabs">
+                    <Button
+                      className={!filter ? "active" : ""}
+                      onClick={() => F("")}
+                    >
+                      全部
+                    </Button>
+                    {groups.map((g) => (
+                      <Button
+                        key={g.id}
+                        className={filter === g.id ? "active" : ""}
+                        onClick={() => F(g.id)}
+                      >
+                        {g.name}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                <div className="catalog">
+                  {groups
+                    .filter((g) => !filter || g.id === filter)
+                    .map((g) => {
+                      const list = results.filter((t) => t.cat === g.id);
+                      return list.length ? (
+                        <section className="category panel" key={g.id}>
+                          <h2 className="heading">
+                            <Badge x={g} />
+                            {g.name}
+                          </h2>
+                          {list.map((t) => (
+                            <div className="flex items-center" key={t.id}>
+                              {launch(t)}
+                              <button
+                                className="pen"
+                                aria-label={"編輯" + t.name}
+                                onClick={() => E(t)}
+                              >
+                                <Pencil />
+                              </button>
+                            </div>
+                          ))}
+                        </section>
+                      ) : null;
+                    })}
+                </div>
+                {!results.some((t) => !filter || filter === t.cat) && (
+                  <p>找不到工具</p>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </main>
+      {mode && !edit && (
+        <Sheet title={mode} close={() => M("")}>
+          <div className="flex gap-2 my-3">
+            <Button variant="primary" onClick={() => add(mode === "管理分類")}>
+              <Plus />
+              {mode === "管理分類" || !groups.length ? "新增分類" : "新增工具"}
+            </Button>
+            <Button
+              onClick={() => M(mode === "管理分類" ? "管理工具" : "管理分類")}
+            >
+              {mode === "管理分類" ? "管理工具" : "管理分類"}
+            </Button>
+          </div>
+          <p>
+            拖曳左側把手排序，點名稱編輯。
+            {mode !== "管理分類" && "點星號切換收藏。"}
+          </p>
+          {mode === "管理分類" ? (
+            <Sort
+              items={groups}
+              render={manage}
+              save={(groups) => save({ groups })}
+            />
+          ) : mode === "管理工具" ? (
+            groups.map((g) => (
+              <section key={g.id}>
+                <h3>{g.name}</h3>
+                <Sort
+                  items={tools.filter((t) => t.cat === g.id)}
+                  render={manage}
+                  save={(list) =>
+                    save({
+                      tools: [...tools.filter((t) => t.cat !== g.id), ...list],
+                    })
+                  }
+                />
+              </section>
+            ))
+          ) : (
+            <>
+              <Sort
+                items={fav}
+                render={manage}
+                save={(list) => save({ favorites: list.map((t) => t.id) })}
+              />
+              <h3>其他工具</h3>
+              {tools
+                .filter((t) => !favorites.includes(t.id))
+                .map((t) => (
+                  <div className="sort" key={t.id}>
+                    {manage(t)}
+                  </div>
+                ))}
+            </>
+          )}
+        </Sheet>
+      )}
+      {edit && (
+        <Editor
+          value={edit}
+          state={s}
+          close={() => {
+            E(undefined);
+            F("");
+          }}
+          save={save}
+        />
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

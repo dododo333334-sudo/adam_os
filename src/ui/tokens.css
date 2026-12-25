@@ -1,0 +1,25 @@
+:root {
+  --bg: #f5f7fb;
+  --card: white;
+  --ink: #192339;
+  --sub: #68758a;
+  --muted: #798598;
+  --line: #e9edf4;
+  --blue: #306fe5;
+  --soft: #eaf2ff;
+  --shadow: 0 2px 5px #263a6005, 0 5px 18px #263a6005;
+  --radius: 19px;
+  --gap: 18px;
+  color-scheme: light;
+}
+.dark {
+  --bg: #10141d;
+  --card: #1b2230;
+  --ink: #eef4ff;
+  --sub: #abb7cb;
+  --muted: #a1aec2;
+  --line: #2b3445;
+  --blue: #87b5ff;
+  --soft: #263957;
+  color-scheme: dark;
+}
