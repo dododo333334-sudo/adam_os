@@ -11,11 +11,15 @@
 
 設定只存在本機瀏覽器。清除網站資料、換裝置、改網域或改用主畫面版時可能需要先匯出再匯入。備份為明文，勿包含任何敏感資訊。
 
-## Cloudflare Pages
-1. Workers & Pages 建立 Pages 專案，連接 GitHub 的專案儲存庫，選擇正式分支。
-2. 根目錄為 package.json 所在位置。建置指令 npm run build，輸出 dist，環境變數 NODE_VERSION 設為 24。
-3. 也可用 Direct Upload 上傳 dist 內容的 ZIP，根層必須包含 index.html。若需要 Git 自動部署，建議一開始使用 Git 整合。
-4. 於 HTTPS 網址檢查 manifest.webmanifest、sw.js 與重新載入。iPhone Safari 分享選單選「加入主畫面」。部署網址可能公開，私人存取請另設 Cloudflare Access 並檢查 pages.dev 與自訂網域。
+## GitHub Pages 部署
+1. 在 [Settings → Pages](https://github.com/dododo333334-sudo/adam_os/settings/pages) 的 Build and deployment 將 Source 設為 **GitHub Actions**。確認儲存庫允許執行 GitHub 官方 Actions。
+2. 推送到 main，或在 [Actions → Deploy Adam OS](https://github.com/dododo333334-sudo/adam_os/actions/workflows/pages.yml) 選 Run workflow，選 main 執行。首次啟用前若曾失敗，請重新執行。
+3. 工作流程以 Node.js 24 執行 npm ci、Lint、TypeScript 和 Vite 建置，僅發布 dist。等 build、deploy 都變綠後開啟 [Adam OS](https://dododo333334-sudo.github.io/adam_os/)。
+4. 在全部工具、搜尋和設定頁重新整理，確認仍停在原頁。iPhone Safari 用分享選單「加入主畫面」。先連網載入完整頁面再測試離線。
+
+本機開發與預覽也使用 /adam_os/，例如 http://localhost:3000/adam_os/ 。若更名，請同步調整 vite.config.ts 的 base、test.mjs 與 preview.py。分頁使用 #/tools、#/search、#/settings，不需要伺服器轉址。若看到 404，請先確認 Pages 來源、最近一次執行結果和網址大小寫。
+
+GitHub Pages 為公開靜態網站。同一帳號 github.io 底下的專案共用瀏覽器來源，請勿保存機密。未來後端優先採用 Google Apps Script，資料優先存放於非公開的 Google Sheets，現階段僅使用 LocalStorage。
 
 # 維護指引
 先讀 README、DESIGN、ARCHITECTURE、API。介面用台灣繁體中文，維持 iPhone 優先。禁止填入猜測網址、示範摘要、金鑰或個人備份。

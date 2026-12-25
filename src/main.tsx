@@ -36,6 +36,8 @@ import { Editor } from "./Editor";
 import { Summaries } from "./api";
 import { Sheet, Sort, Button } from "./ui";
 import "./style.css";
+const routes = ["", "#/tools", "#/search", "#/settings"];
+const currentPage = () => Math.max(0, routes.indexOf(location.hash));
 const pages = ["首頁", "全部工具", "搜尋", "設定"];
 function Badge({ x }: { x: Group }) {
   const I = icons[x.icon];
@@ -50,7 +52,7 @@ function Badge({ x }: { x: Group }) {
 }
 function App() {
   const [s, set] = useState(read),
-    [page, P] = useState(0),
+    [page, P] = useState(currentPage),
     [mode, M] = useState(""),
     [edit, E] = useState<Group | Tool>(),
     [query, Q] = useState(""),
@@ -85,12 +87,30 @@ function App() {
   const { tools, groups, favorites } = s;
   const fav = favorites.map((id) => tools.find((t) => t.id === id)!);
   function go(i: number, f = "") {
+    if (location.hash !== routes[i])
+      history.pushState(
+        null,
+        "",
+        location.pathname + location.search + routes[i],
+      );
     P(i);
     F(f);
     Q("");
     M("");
     window.scrollTo(0, 0);
   }
+  useEffect(() => {
+    const sync = () => {
+      P(currentPage());
+      F("");
+      Q("");
+      M("");
+      E(undefined);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
   function add(group = false) {
     const g = groups.find((x) => x.id === filter) || groups[0],
       base = { name: "", icon: 34, id: "", color: 3 };
@@ -280,7 +300,7 @@ function App() {
       <header>
         <div className="wrap bar">
           <button className="brand" onClick={() => go(0)}>
-            <img width="34" src="/logo.svg" />
+            <img width="34" src={import.meta.env.BASE_URL + "logo.svg"} />
             Adam OS
           </button>
           <nav>

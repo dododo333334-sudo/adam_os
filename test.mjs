@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || "/usr/bin/chromium",
 });
-const url = "http://localhost:3000";
+const url = "http://localhost:3000/adam_os/";
 for (const [width, height] of [
   [390, 844],
   [1440, 900],
@@ -118,7 +118,38 @@ await p.evaluate(async () => {
 });
 await p.context().setOffline(true);
 await p.reload();
+await p.getByRole("heading", { name: "設定", exact: true }).waitFor();
+await nav(0);
 await p.locator(".hero").waitFor();
+assert.equal(
+  await p.evaluate(async () => (await navigator.serviceWorker.ready).scope),
+  url,
+);
+assert(await p.locator(".brand img").evaluate((img) => img.naturalWidth > 0));
+const manifest = await p.evaluate(async () =>
+  (await fetch("manifest.webmanifest")).json(),
+);
+for (const entry of [manifest.scope, manifest.start_url])
+  assert.equal(new URL(entry, url).href, url);
+for (const { src } of manifest.icons) {
+  assert(new URL(src, url).href.startsWith(url));
+  await p.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+  }, src);
+}
+for (const [i, route] of ["", "#/tools", "#/search", "#/settings"].entries()) {
+  await p.goto(url + route);
+  await p.reload();
+  await p.locator("nav button.active").waitFor();
+  assert(
+    await p
+      .locator("nav button")
+      .nth(i)
+      .evaluate((el) => el.classList.contains("active")),
+  );
+}
 console.log("CRUD, search, touch, storage, themes, backup, offline OK");
 if (process.env.DEMO) {
   const demo = await browser.newPage();
