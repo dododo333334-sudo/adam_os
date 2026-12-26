@@ -25,3 +25,11 @@ GitHub Pages 為公開靜態網站。同一帳號 github.io 底下的專案共�
 先讀 README、DESIGN、ARCHITECTURE、API。介面用台灣繁體中文，維持 iPhone 優先。禁止填入猜測網址、示範摘要、金鑰或個人備份。
 異動儲存格式前新增遷移與舊版匯入測試。圖示與色盤只在尾端追加，既有索引不可重排。
 每次修改執行 README 的檢查與 Chromium 測試，檢閱四種尺寸及深淺色截圖。不要提交 dist、shots、.env 或本機資料。
+
+## 健身中心
+
+首頁、分類及搜尋的預設健身紀錄（t1）會開啟 #/fitness。從「開始訓練」前往原有網址，未填時開啟訓練誌今日頁。人體肌肉圖暫時留在原網站。四個分頁都能直接重新整理。離開健身中心或重新整理後，需重新連線。
+
+正式資料預設停用。待 workout-map 的 fitness v1 已部署並確認存取權，建置時才提供 VITE_FITNESS_ENDPOINT（經確認的 Apps Script /exec 公開網址）。目前 Pages 工作流程未設定此值。只在畫面上輸入本人專用唯讀金鑰，切勿放入建置變數、網址、備份或儲存庫。使用資料前須實測跨來源及撤銷權限。
+
+執行 npm test 後，在相同的 3000 預覽伺服器執行 node fitness.test.mjs。測試連線流程時，另執行 VITE_FITNESS_ENDPOINT=https://script.google.com/macros/s/mock/exec npm run dev -- --port 3001，再以 FITNESS_TEST_URL=http://localhost:3001/adam_os/ node fitness.test.mjs 測試。Playwright 攔截模擬請求，無需真實金鑰。
