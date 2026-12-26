@@ -1,4 +1,10 @@
-import { useState, useEffect, type CSSProperties } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  useLayoutEffect,
+  type CSSProperties,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
   House,
@@ -81,6 +87,15 @@ function App() {
       m.removeEventListener("change", fn);
     };
   }, []);
+  const categoryBar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (page === 1) {
+      categoryBar.current?.querySelector(".active")?.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+      });
+    }
+  }, [page, filter]);
   const dark = s.theme === "系統" ? night : s.theme === "深色";
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -456,8 +471,14 @@ function App() {
                     onChange={(e) => Q(e.target.value)}
                   />
                 ) : (
-                  <div className="tabs">
+                  <div
+                    className="tabs"
+                    ref={categoryBar}
+                    role="group"
+                    aria-label="工具分類"
+                  >
                     <Button
+                      aria-pressed={!filter}
                       className={!filter ? "active" : ""}
                       onClick={() => F("")}
                     >
@@ -466,6 +487,7 @@ function App() {
                     {groups.map((g) => (
                       <Button
                         key={g.id}
+                        aria-pressed={filter === g.id}
                         className={filter === g.id ? "active" : ""}
                         onClick={() => F(g.id)}
                       >

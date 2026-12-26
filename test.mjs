@@ -5,6 +5,7 @@ const browser = await chromium.launch({
 });
 const url = "http://localhost:3000/adam_os/";
 for (const [width, height] of [
+  [360, 800],
   [390, 844],
   [1440, 900],
   [430, 932],
@@ -31,6 +32,29 @@ for (const [width, height] of [
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
+      if (i === 1) {
+        const tabs = p.locator(".tabs button");
+        assert(
+          await tabs.evaluateAll((buttons) =>
+            buttons.every(
+              (b) => b.scrollWidth <= b.clientWidth && b.clientHeight >= 44,
+            ),
+          ),
+        );
+        const last = tabs.last();
+        await last.click();
+        assert.equal(await last.getAttribute("aria-pressed"), "true");
+        assert(
+          await last.evaluate((b) => {
+            const r = b.getBoundingClientRect();
+            return r.left >= 0 && r.right <= innerWidth;
+          }),
+        );
+        assert.equal(await p.locator(".catalog .category").count(), 1);
+        await tabs.first().focus();
+        await p.keyboard.press("Enter");
+        assert.equal(await tabs.first().getAttribute("aria-pressed"), "true");
+      }
       await p.screenshot({
         path:
           "shots/" +
