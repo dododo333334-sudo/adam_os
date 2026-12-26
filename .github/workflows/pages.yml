@@ -23,7 +23,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: npm run build
+      - name: Build Adam OS
+        env:
+          # Public workout-map deployment URL only. Never put a read key here.
+          VITE_FITNESS_ENDPOINT: ${{ github.repository == 'dododo333334-sudo/adam_os' && 'https://script.google.com/macros/s/AKfycbzSymt5VIeszrfpBFbBAP7dCKQ8QizmnXb-XqA6J5PVrlTNA8egX3K6lQz-t9gbmPs6kA/exec' || '' }}
+        run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
