@@ -1,4 +1,4 @@
-import { type Row, number, volume } from "../fitnessData";
+import { type Row, number } from "../fitnessData";
 const defaults = [
   ["坐姿器械胸推（掛槓片）", "胸大肌", "前三角、肱三頭"],
   ["插銷器械胸推", "胸大肌", "前三角、肱三頭"],
@@ -94,13 +94,9 @@ export function historyByDay(rows: Row[]) {
   return [...grouped]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([day, sets]) => {
-      const amounts = sets.map(volume);
       return {
         day,
         sets: sets.sort((a, b) => Number(a.第幾組) - Number(b.第幾組)),
-        total: amounts.includes(null)
-          ? null
-          : amounts.reduce<number>((a, x) => a + Number(x), 0),
       };
     });
 }
