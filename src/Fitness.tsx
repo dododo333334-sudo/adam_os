@@ -14,6 +14,7 @@ import {
   Link2,
   Play,
 } from "lucide-react";
+import { readKey, rememberKey, forgetKey } from "./fitnessDevice";
 import { WeeklyReport, Recovery } from "./Coach";
 import { healthSeries, note, reports } from "./coachData";
 import { Analysis } from "./muscles/Analysis";
@@ -82,31 +83,86 @@ export function Fitness({
   const today = taipei(date),
     days = week(today);
   const [snapshot, set] = useState<Snapshot>(),
-    [busy, loading] = useState(false),
+    [busy, loading] = useState(configured),
+    [remembered, setRemembered] = useState(false),
+    [storageError, setStorageError] = useState(""),
     [error, fail] = useState(""),
     [dialog, open] = useState(false);
   const request = useRef<AbortController | null>(null),
     token = useRef(""),
+    channel = useRef<BroadcastChannel | null>(null),
     title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
   }, [tab]);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    if (!configured) return;
+    const restore = new AbortController();
+    request.current = restore;
+    if (typeof BroadcastChannel !== "undefined") {
+      channel.current = new BroadcastChannel(
+        "adam-os.fitness:" + import.meta.env.VITE_FITNESS_ENDPOINT,
+      );
+      channel.current.onmessage = ({ data }) => {
+        if (data === "forget") {
+          clear();
+          setRemembered(false);
+          setStorageError("");
+        }
+      };
+    }
+    readKey()
+      .then((key) => {
+        if (restore.signal.aborted) return;
+        if (!key) return loading(false);
+        setRemembered(true);
+        token.current = key;
+        void sync(key, undefined, "restore");
+      })
+      .catch(() => {
+        if (restore.signal.aborted) return;
+        loading(false);
+        setStorageError("無法讀取此瀏覽器的金鑰。可手動連線或清除已存金鑰。");
+      });
+    return () => {
       request.current?.abort();
       token.current = "";
-    },
-    [],
-  );
+      channel.current?.close();
+      channel.current = null;
+    };
+  }, []);
   function clear() {
     request.current?.abort();
+    request.current = null;
     token.current = "";
     set(undefined);
     loading(false);
     fail("");
     open(false);
   }
-  async function sync(key: string, before?: string) {
+  async function forget() {
+    clear();
+    setRemembered(false);
+    setStorageError("");
+    loading(true);
+    try {
+      await forgetKey();
+      channel.current?.postMessage("forget");
+    } catch {
+      setStorageError(
+        "無法清除已存金鑰。請重試，或在瀏覽器中清除此網站的資料。",
+      );
+    } finally {
+      loading(false);
+    }
+  }
+  async function sync(
+    key: string,
+    before?: string,
+    mode: "session" | "remember" | "restore" = remembered
+      ? "restore"
+      : "session",
+  ) {
     request.current?.abort();
     const c = new AbortController();
     request.current = c;
@@ -120,6 +176,19 @@ export function Fitness({
         c.signal,
         before,
       );
+      clearTimeout(timer);
+      if (mode === "remember" && !c.signal.aborted) {
+        try {
+          await rememberKey(key, c.signal);
+          if (!c.signal.aborted) {
+            setRemembered(true);
+            setStorageError("");
+          }
+        } catch {
+          if (!c.signal.aborted)
+            fail("已連線，但無法記住此裝置。下次請重新輸入金鑰。");
+        }
+      }
       if (!c.signal.aborted) {
         if (before && snapshot) {
           set({
@@ -140,7 +209,8 @@ export function Fitness({
     } catch (e) {
       if (request.current !== c) return;
       if (e instanceof Error && e.message === "auth") {
-        clear();
+        if (mode === "restore") await forget();
+        else clear();
         fail("金鑰無效或尚未啟用，請重新連線。");
       } else fail("無法更新，請檢查網路後重試。");
     } finally {
@@ -223,16 +293,17 @@ export function Fitness({
         {configured && (
           <button
             disabled={busy}
-            onClick={() => (snapshot ? sync(token.current) : open(true))}
+            onClick={() => (token.current ? sync(token.current) : open(true))}
           >
-            {snapshot ? <RefreshCw /> : <Link2 />}
-            {snapshot ? "更新" : "連線"}
+            {snapshot || remembered ? <RefreshCw /> : <Link2 />}
+            {snapshot ? "更新" : remembered ? "重試" : "連線"}
           </button>
         )}
       </div>
       <h1 ref={title} tabIndex={-1}>
         {tab === 0 ? "健身中心" : fitnessTabs[tab]}
       </h1>
+      {storageError && <p role="alert">{storageError}</p>}
       {error && !dialog && <p role="alert">{error}</p>}
       {tab === 0 && (
         <>
@@ -469,7 +540,11 @@ export function Fitness({
           />
         </div>
       )}
-      {snapshot ? (
+      {remembered || storageError ? (
+        <button className="fitExit" onClick={forget}>
+          中斷連線並清除此裝置的金鑰
+        </button>
+      ) : snapshot ? (
         <button className="fitExit" onClick={clear}>
           中斷連線並清除畫面資料
         </button>
@@ -483,13 +558,19 @@ export function Fitness({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              sync(String(new FormData(e.currentTarget).get("key")));
+              const form = new FormData(e.currentTarget);
+              void sync(
+                String(form.get("key")),
+                undefined,
+                form.has("remember") ? "remember" : "session",
+              );
             }}
           >
             <label>
               唯讀金鑰
               <input
                 type="password"
+                disabled={busy}
                 name="key"
                 autoComplete="off"
                 required
@@ -505,9 +586,20 @@ export function Fitness({
                 onInput={(event) => event.currentTarget.setCustomValidity("")}
               />
             </label>
-            <p>僅在本次健身中心使用，離開後清除。</p>
+            <label className="fitRemember">
+              <input
+                type="checkbox"
+                name="remember"
+                aria-describedby="rememberHelp"
+                disabled={busy}
+              />
+              記住此裝置
+            </label>
+            <p id="rememberHelp" className="fitRememberHelp">
+              下次自動連線，共用裝置請勿勾選。
+            </p>
             {error && <p role="alert">{error}</p>}
-            <Button variant="primary" disabled={busy}>
+            <Button className="w-full" variant="primary" disabled={busy}>
               {busy ? "連線中…" : "確認連線"}
             </Button>
           </form>

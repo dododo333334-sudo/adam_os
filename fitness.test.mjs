@@ -7,17 +7,19 @@ const browser = await chromium.launch({
 const url = process.env.FITNESS_TEST_URL || "http://localhost:3000/adam_os/";
 try {
   for (const width of [360, 390, 430, 768, 1440]) {
-    const p = await browser.newPage({
+    const context = await browser.newContext({
       viewport: { width, height: 860 },
       reducedMotion: "reduce",
       colorScheme: width === 390 || width === 1440 ? "dark" : "light",
       serviceWorkers: "block",
     });
+    let p = await context.newPage();
     p.setDefaultTimeout(4000);
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
     const key = randomBytes(32).toString("hex");
-    let wrongRange = false,
+    let offline = false,
+      wrongRange = false,
       revoked = false;
     let calls = 0,
       incomplete = false;
@@ -38,7 +40,7 @@ try {
       第幾組: 1,
       ID: "unique",
     };
-    await p.route("https://script.google.com/**", (route) => {
+    await context.route("https://script.google.com/**", (route) => {
       const req = route.request();
       assert.equal(req.url(), "https://script.google.com/macros/s/mock/exec");
       assert.equal(req.method(), "POST");
@@ -65,6 +67,7 @@ try {
         assert.equal(from, day(-454));
         assert.equal(to, day(-90));
       }
+      if (offline) return route.abort();
       const payload = {
         from: wrongRange ? day(-100) : from,
         to,
@@ -465,8 +468,155 @@ try {
     assert(await p.evaluate(() => !!document.querySelector(":focus-visible")));
     await click("首頁");
     await p.locator(".hero").waitFor();
+    if (connected) {
+      revoked = false;
+      incomplete = false;
+      const enter = () => p.locator('.quick[href="#/fitness"]').click();
+      const loaded = () =>
+        p
+          .getByText(/測試課表/)
+          .first()
+          .waitFor();
+      const checkbox = p.getByRole("checkbox", { name: "記住此裝置" });
+      const disconnect = "中斷連線並清除此裝置的金鑰";
+      const saved = () =>
+        p.evaluate(async () => {
+          const db = await new Promise((resolve, reject) => {
+            const req = indexedDB.open("adam-os.fitness");
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          const req = db
+            .transaction("credentials")
+            .objectStore("credentials")
+            .getAll();
+          db.close();
+          return new Promise((resolve, reject) => {
+            req.onerror = () => reject(req.error);
+            req.onsuccess = () =>
+              resolve(
+                req.result.map((item) => [
+                  Object.keys(item).sort(),
+                  item.wrappingKey.extractable,
+                  item.sealed instanceof ArrayBuffer,
+                ]),
+              );
+          });
+        });
+      const login = async (remember) => {
+        await click("連線");
+        assert.equal(await checkbox.isChecked(), false);
+        await p.locator("[name=key]").fill(key);
+        await p.keyboard.press("Tab");
+        assert(await checkbox.evaluate((el) => el.matches(":focus-visible")));
+        if (remember) await p.keyboard.press("Space");
+        assert.equal(await checkbox.isChecked(), remember);
+        await click("確認連線");
+      };
+      const before = calls;
+      await enter();
+      await p.locator(".fitTop button:enabled").last().waitFor();
+      await click("連線");
+      assert.equal(calls, before);
+      assert.deepEqual(await saved(), []);
+      assert.equal(await checkbox.isChecked(), false);
+      assert(
+        await checkbox.evaluate((el) => el.parentElement.clientHeight >= 44),
+      );
+      assert(
+        await p
+          .locator(".sheet")
+          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      );
+      await p.screenshot({ path: "shots/remember-" + width + ".png" });
+      await p.keyboard.press("Escape");
+      if (width === 390) {
+        revoked = true;
+        await login(true);
+        await p.getByText(/金鑰無效/).waitFor();
+        assert.deepEqual(await saved(), []);
+        revoked = false;
+        await login(false);
+        await loaded();
+        await p.reload();
+        await p
+          .getByRole("button", { name: "連線", exact: true, disabled: false })
+          .waitFor();
+        assert.deepEqual(await saved(), []);
+      }
+      await login(true);
+      await loaded();
+      assert.deepEqual(await saved(), [
+        [["iv", "sealed", "wrappingKey"], false, true],
+      ]);
+      assert(
+        !(
+          await p.evaluate(() => JSON.stringify([localStorage, sessionStorage]))
+        ).includes(key),
+      );
+      await p.reload();
+      await loaded();
+      await click("首頁");
+      await p.locator(".hero").waitFor();
+      const count = calls;
+      await enter();
+      await loaded();
+      assert.equal(calls, count + 1);
+      if (width === 1440) {
+        await p.close();
+        p = await context.newPage();
+        p.setDefaultTimeout(4000);
+        p.on("pageerror", (e) => errors.push(e.message));
+        await p.goto(url + "#/fitness");
+        await loaded();
+        assert.equal(calls, count + 2);
+      }
+      if (width === 390) {
+        offline = true;
+        await p.reload();
+        await p.getByText(/無法更新/).waitFor();
+        assert.equal((await saved()).length, 1);
+        offline = false;
+        await click("重試");
+        await loaded();
+        const other = await p.context().newPage();
+        await other.route("https://script.google.com/**", (r) => r.abort());
+        await other.goto(url + "#/fitness");
+        await other.getByText(/無法更新/).waitFor({ timeout: 4000 });
+        await click(disconnect);
+        await other
+          .getByRole("button", { name: "連線", exact: true })
+          .waitFor({ timeout: 4000 });
+        await other.close();
+      } else if (width === 360) {
+        revoked = true;
+        await p.reload();
+        await p.getByText(/金鑰無效/).waitFor();
+        revoked = false;
+      } else await click(disconnect);
+      await p.getByRole("button", { name: "連線", exact: true }).waitFor();
+      assert.deepEqual(await saved(), []);
+      const after = calls;
+      await p.reload();
+      await p
+        .getByRole("button", { name: "連線", exact: true, disabled: false })
+        .waitFor();
+      assert.equal(calls, after);
+      if (width === 430) {
+        await p.evaluate(() => {
+          IDBObjectStore.prototype.put = () => {
+            throw new DOMException("quota", "QuotaExceededError");
+          };
+        });
+        await login(true);
+        await loaded();
+        await p.getByText(/無法記住此裝置/).waitFor();
+        assert.deepEqual(await saved(), []);
+        await click("中斷連線並清除畫面資料");
+      }
+    }
     assert.deepEqual(errors, []);
-    await p.close();
+    await context.close();
     console.log(width, "OK");
   }
 } finally {
