@@ -183,6 +183,7 @@ try {
             : payload,
       });
     });
+    if (width === 390) await p.clock.install();
     await p.goto(url);
     await p.locator('.quick[href="#/fitness"]').click();
     await p.locator(".fit").waitFor();
@@ -196,6 +197,16 @@ try {
     if (connected) {
       for (let n = 0; n < 2; n++) {
         await click("連線");
+        if (width === 390 && n === 0) {
+          const field = p.locator("[name=key]");
+          await field.fill("Z".repeat(64));
+          await click("確認連線");
+          assert.match(
+            await field.evaluate((el) => el.validationMessage),
+            /剛好 64 碼/,
+          );
+          assert.equal(calls, 0);
+        }
         await p.locator("[name=key]").fill(key);
         await click("確認連線");
         await p
@@ -235,6 +246,13 @@ try {
               parseFloat(getComputedStyle(el).lineHeight) + 1,
           ),
         );
+      }
+      if (width === 390 && i === 1) {
+        await p.getByLabel("統計期間").selectOption("本月");
+        await p.clock.runFor(46000);
+        assert.equal(await p.locator(".trainingStats").count(), 1);
+        assert.equal(await p.getByLabel("統計期間").inputValue(), "本月");
+        await p.getByLabel("統計期間").selectOption("本週");
       }
       if (connected && i === 1) {
         assert.equal(await p.locator("dd").innerText(), "160 kg");

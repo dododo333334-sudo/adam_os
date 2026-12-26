@@ -376,14 +376,14 @@ export function Fitness({
             </div>
           )}
           <TrainingStats
-            key={snapshot?.since || "offline"}
+            key={"stats-" + (snapshot?.since || "offline")}
             sets={sets}
             menu={data.menu}
             today={today}
             since={snapshot?.since}
           />
           <Analysis
-            key={snapshot?.fetchedAt || "offline"}
+            key={"analysis-" + (snapshot?.fetchedAt || "offline")}
             snapshot={snapshot}
             sets={sets}
             today={today}
@@ -494,7 +494,15 @@ export function Fitness({
                 autoComplete="off"
                 required
                 pattern="[0-9a-fA-F]{64}"
-                placeholder="64 位十六進位字元"
+                placeholder="64 碼，只限 0–9、a–f 或 A–F"
+                onInvalid={(event) => {
+                  const input = event.currentTarget;
+                  if (input.validity.patternMismatch)
+                    input.setCustomValidity(
+                      "請輸入剛好 64 碼，只能使用 0–9、a–f 或 A–F，不含空格。",
+                    );
+                }}
+                onInput={(event) => event.currentTarget.setCustomValidity("")}
               />
             </label>
             <p>僅在本次健身中心使用，離開後清除。</p>
