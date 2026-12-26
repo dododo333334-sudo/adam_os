@@ -17,6 +17,8 @@ try {
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
     const key = randomBytes(32).toString("hex");
+    let wrongRange = false,
+      revoked = false;
     let calls = 0,
       incomplete = false;
     const today = new Intl.DateTimeFormat("sv-SE", {
@@ -41,7 +43,32 @@ try {
       assert.equal(req.url(), "https://script.google.com/macros/s/mock/exec");
       assert.equal(req.method(), "POST");
       assert.equal(req.postDataJSON().key, key);
+      const { action, sections, from, to } = req.postDataJSON();
+      assert.equal(action, "fitness");
+      assert.equal(req.headers()["content-type"], "text/plain;charset=UTF-8");
+      assert(!req.url().includes(key));
+      assert.equal(req.headers().referer, undefined);
+      if (sections.length > 1) {
+        assert.deepEqual(sections, [
+          "menu",
+          "records",
+          "steps",
+          "body",
+          "health",
+          "reviews",
+          "settings",
+          "exercises",
+        ]);
+        assert.equal(from, day(-89));
+        assert.equal(to, day((7 - new Date(today).getUTCDay()) % 7));
+      } else {
+        assert.equal(from, day(-454));
+        assert.equal(to, day(-90));
+      }
       const payload = {
+        from: wrongRange ? day(-100) : from,
+        to,
+        timeZone: "Asia/Taipei",
         result: incomplete ? "partial" : "success",
         version: 1,
         today,
@@ -151,7 +178,9 @@ try {
       return route.fulfill({
         headers: { "Access-Control-Allow-Origin": "*" },
         json:
-          ++calls === 1 ? { result: "error", error: "unauthorized" } : payload,
+          ++calls === 1 || revoked
+            ? { result: "error", error: "unauthorized" }
+            : payload,
       });
     });
     await p.goto(url);
@@ -398,7 +427,16 @@ try {
       await click("總覽");
       await p.locator('.fitMap[href="#/fitness/coach"]').click();
       await p.locator(".coachReport").waitFor();
-      await click("中斷連線並清除畫面資料");
+      if (width === 360) {
+        wrongRange = true;
+        await click("更新");
+        await p.getByText(/無法更新/).waitFor();
+        wrongRange = false;
+        revoked = true;
+        await click("更新");
+        await p.getByText(/金鑰無效/).waitFor();
+        await p.getByRole("button", { name: "連線", exact: true }).waitFor();
+      } else await click("中斷連線並清除畫面資料");
       assert.equal(await p.locator(".recovery strong").count(), 0);
       assert.equal(await p.getByText(/長文字/).count(), 0);
     }

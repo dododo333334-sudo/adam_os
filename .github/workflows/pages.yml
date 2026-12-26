@@ -23,7 +23,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: npm run build
+      - name: Build Adam OS
+        env:
+          VITE_FITNESS_ENDPOINT: ${{ vars.VITE_FITNESS_ENDPOINT }}
+        run: |
+          if [[ -n "$VITE_FITNESS_ENDPOINT" && ! "$VITE_FITNESS_ENDPOINT" =~ ^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$ ]]; then
+            echo "::error::Invalid fitness deployment URL"
+            exit 1
+          fi
+          npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

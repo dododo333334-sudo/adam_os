@@ -19,6 +19,9 @@ const response = z.object({
   version: z.literal(1),
   result: z.enum(["partial", "success"]),
   today: z.string(),
+  from: z.string(),
+  to: z.string(),
+  timeZone: z.literal("Asia/Taipei"),
   fetchedAt: z.string().datetime(),
   data: z.record(z.string(), z.array(row)),
   unavailable: z.array(z.string()),
@@ -52,6 +55,7 @@ export async function loadFitness(
 ): Promise<Snapshot> {
   if (!configured) throw new Error();
   const from = shift(before || today, before ? -365 : -89);
+  const to = before ? shift(before, -1) : week(today)[6];
   const sections = before ? (["records"] as const) : names;
   const r = await fetch(url, {
     method: "POST",
@@ -64,7 +68,7 @@ export async function loadFitness(
       action: "fitness",
       key,
       from,
-      to: before ? shift(before, -1) : week(today)[6],
+      to,
       sections,
     }),
   });
@@ -72,7 +76,8 @@ export async function loadFitness(
   const payload = await r.json();
   if (payload?.error === "unauthorized") throw new Error("auth");
   const parsed = response.parse(payload);
-  if (parsed.today !== today) throw new Error();
+  if (parsed.today !== today || parsed.from !== from || parsed.to !== to)
+    throw new Error();
   const missing = sections.filter(
     (n) => parsed.unavailable.includes(n) || !Array.isArray(parsed.data[n]),
   );
