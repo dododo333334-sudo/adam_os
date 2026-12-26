@@ -28,7 +28,10 @@ import {
   type Row,
   type Snapshot,
 } from "./fitnessData";
+import { TrainingStats } from "./TrainingStats";
+import { BodyProgress } from "./BodyProgress";
 import "./fitness.css";
+import "./progress.css";
 export const fitnessTabs = ["總覽", "訓練分析", "身體變化", "教練分析"];
 export const fitnessIcons = [
   Activity,
@@ -167,6 +170,7 @@ export function Fitness({
           timeZone: "Asia/Taipei",
           month: "numeric",
           day: "numeric",
+          hour12: false,
           hour: "2-digit",
           minute: "2-digit",
         }) +
@@ -185,7 +189,7 @@ export function Fitness({
   const map = (
     <a className="fitMap" href="#/fitness/training">
       <Dumbbell />
-      人體肌肉圖與容量趨勢
+      肌力進步與人體肌肉圖
       <ArrowUpRight />
     </a>
   );
@@ -361,6 +365,13 @@ export function Fitness({
               </button>
             </div>
           )}
+          <TrainingStats
+            key={snapshot?.since || "offline"}
+            sets={sets}
+            menu={data.menu}
+            today={today}
+            since={snapshot?.since}
+          />
           <Analysis
             key={snapshot?.fetchedAt || "offline"}
             snapshot={snapshot}
@@ -391,9 +402,14 @@ export function Fitness({
       )}
       {tab === 2 && (
         <div className="fitGrid">
+          <BodyProgress
+            rows={body}
+            today={today}
+            settings={data.settings}
+            message={empty(data.body, "身體組成紀錄")}
+          />
           <section className="panel">
             <h2>身體組成</h2>
-            {!body.length && <p>{empty(data.body, "身體組成紀錄")}</p>}
             <Metrics
               rows={body}
               fields={[

@@ -105,15 +105,19 @@ export function workSets(records: Row[] | undefined, today: string) {
     );
   });
 }
-export function volume(r: Row) {
-  const w = number(r.重量),
-    reps = number(r.次數);
-  if (w === null || reps === null || !["kg", "lb"].includes(String(r.單位)))
+export function weightKg(r: Row) {
+  const w = number(r.重量);
+  if (w === null || w < 0 || !["kg", "lb"].includes(String(r.單位)))
     return null;
   return (
     w *
-    reps *
     (r.每邊 === "是" || r.每邊 === true ? 2 : 1) *
     (r.單位 === "lb" ? 0.45359237 : 1)
   );
+}
+
+export function volume(r: Row) {
+  const weight = weightKg(r),
+    reps = number(r.次數);
+  return weight == null || reps == null ? null : weight * reps;
 }
