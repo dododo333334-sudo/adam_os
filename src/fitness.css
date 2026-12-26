@@ -1,0 +1,246 @@
+.fit {
+  --accent: #096959;
+  --quiet: #53647b;
+  max-width: 990px;
+  margin: auto;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.dark .fit {
+  --accent: #7be5cb;
+  --quiet: var(--sub);
+}
+.fitTop {
+  font-size: 13px;
+  color: var(--quiet);
+  flex-wrap: wrap;
+}
+.fitTop span {
+  margin-left: auto;
+}
+.fit button,
+.fit a {
+  min-height: 44px;
+  font-weight: 600;
+}
+.fit button,
+.fitMap {
+  color: var(--accent);
+}
+.fit :is(button,a):focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 3px;
+}
+.fit h1 {
+  margin: 3px 0 17px;
+  outline: none;
+}
+.fit .panel {
+  padding: 20px 22px;
+}
+.fit .panel + .panel:not(.fitGrid *) {
+  margin-top: var(--gap);
+}
+.fit h2 {
+  font-size: 18px;
+  font-weight: 680;
+  margin: 0;
+}
+.fit h3 {
+  margin-top: 18px;
+  font-weight: 600;
+}
+.fit .panel p,
+.fitNote {
+  font-size: 14px;
+  color: var(--quiet);
+  margin-top: 12px;
+  white-space: pre-line;
+}
+.fitHero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 28px 32px;
+  background: linear-gradient(118deg, #102e39 10%, #134b4d 72%, #136d63);
+  border-radius: var(--radius);
+  color: #fff;
+  margin-bottom: var(--gap);
+}
+.fitHero h2 {
+  font-size: 30px;
+  margin: 6px 0 2px;
+  max-width: 70%;
+  letter-spacing: -0.5px;
+}
+.fitHero p {
+  color: #ceebe6;
+  font-size: 14px;
+}
+.fitHero p:first-child {
+  color: #9cefd5;
+  font-weight: 600;
+}
+.fitStart {
+  background: #a6f5d6;
+  color: #113b36;
+  border-radius: 13px;
+  width: fit-content;
+  padding: 0 21px;
+  margin-top: 22px;
+}
+.fitStart svg {
+  width: 16px;
+}
+.fitArt {
+  position: absolute;
+  z-index: -1;
+  right: 9%;
+  width: 225px;
+  height: 225px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 1px solid #9af8da49;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-shadow:
+    0 0 0 26px #caffed0a,
+    0 0 0 55px #caffed09,
+    0 0 0 90px #caffed07;
+}
+.fitArt:before {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  border-radius: 50%;
+  border: 2px dashed #aaffd94a;
+}
+.fitArt svg {
+  width: 55%;
+  height: 55%;
+  color: #a3f1d5;
+  stroke-width: 1.45;
+  transform: rotate(14deg);
+}
+.fitGrid {
+  display: grid;
+  grid-template-columns: 1.12fr 1fr;
+  gap: var(--gap);
+}
+.fit dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.fit dl > div:last-child {
+  border: none;
+  padding-bottom: 0;
+}
+.fit dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+.fit dd {
+  font-weight: 650;
+  text-align: right;
+}
+.fit small {
+  display: inline;
+  color: var(--quiet);
+  font-weight: 400;
+  margin-right: 7px;
+}
+.fit dt svg,
+.fit strong {
+  color: var(--accent);
+}
+.fitMap {
+  justify-content: start;
+  margin-top: 12px;
+}
+.fitMap svg:last-child {
+  margin-left: auto;
+}
+.fitWeek {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+  text-align: center;
+  margin: 16px 0;
+}
+.fitWeek li {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: var(--quiet);
+  font-size: 13px;
+}
+.fitWeek b {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.fitWeek .planned {
+  border: 1px solid var(--accent);
+}
+.fitWeek [aria-current] b {
+  background: var(--soft);
+  color: var(--ink);
+  font-weight: 750;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.fitWeek li b.done {
+  background: var(--accent);
+  color: var(--card);
+}
+.fitExit,
+.fitNote {
+  margin: 18px auto;
+  text-align: center;
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .fitGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fit .panel {
+    padding: 17px;
+  }
+  .fitHero {
+    padding: 21px;
+  }
+  .fitHero h2 {
+    font-size: 25px;
+  }
+  .fitHero p {
+    font-size: 13px;
+    max-width: 67%;
+  }
+  .fitArt {
+    width: 132px;
+    height: 132px;
+    right: -12px;
+  }
+  .fitWeek b {
+    width: 30px;
+    height: 30px;
+  }
+  .fitWeek {
+    margin: 14px 0;
+  }
+  .fitTop {
+    font-size: 12px;
+  }
+}

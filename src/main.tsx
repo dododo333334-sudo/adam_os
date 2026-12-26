@@ -36,7 +36,17 @@ import { Editor } from "./Editor";
 import { Summaries } from "./api";
 import { Sheet, Sort, Button } from "./ui";
 import "./style.css";
-const routes = ["", "#/tools", "#/search", "#/settings"];
+import { Fitness, fitnessTabs, fitnessIcons } from "./Fitness";
+const routes = [
+  "",
+  "#/tools",
+  "#/search",
+  "#/settings",
+  "#/fitness",
+  "#/fitness/training",
+  "#/fitness/body",
+  "#/fitness/coach",
+];
 const currentPage = () => Math.max(0, routes.indexOf(location.hash));
 const pages = ["首頁", "全部工具", "搜尋", "設定"];
 function Badge({ x }: { x: Group }) {
@@ -85,6 +95,8 @@ function App() {
     set(next);
   }
   const { tools, groups, favorites } = s;
+  const fitness = page >= 4;
+  const entry = tools.find((t) => t.id === "t1");
   const fav = favorites.map((id) => tools.find((t) => t.id === id)!);
   function go(i: number, f = "") {
     if (location.hash !== routes[i])
@@ -130,22 +142,42 @@ function App() {
     );
   }
   function launch(t: Tool, big = false) {
+    const center = t.id === "t1";
     const body = (
       <>
         <Badge x={t} />
         <span className="min-w-0 truncate">
           {t.name}
           {big && (
-            <small>{t.url ? t.description || "開啟網站" : "尚未設定"}</small>
+            <small>
+              {center
+                ? "健身中心"
+                : t.url
+                  ? t.description || "開啟網站"
+                  : "尚未設定"}
+            </small>
           )}
         </span>
-        {!big && (t.url ? <ArrowUpRight /> : <small>尚未設定</small>)}
+        {!big &&
+          (center ? (
+            <ChevronRight />
+          ) : t.url ? (
+            <ArrowUpRight />
+          ) : (
+            <small>尚未設定</small>
+          ))}
       </>
     );
     const props = {
       className: big ? "quick panel" : "row",
       title: t.description || t.name,
     };
+    if (center)
+      return (
+        <a {...props} key={t.id} href="#/fitness">
+          {body}
+        </a>
+      );
     return t.url ? (
       <a
         {...props}
@@ -303,14 +335,18 @@ function App() {
             <img width="34" src={import.meta.env.BASE_URL + "logo.svg"} />
             Adam OS
           </button>
-          <nav>
-            {pages.map((a, i) => {
-              const I = [House, LayoutGrid, Search, Settings][i];
+          <nav aria-label={fitness ? "健身中心" : "主要導覽"}>
+            {(fitness ? fitnessTabs : pages).map((a, i) => {
+              const index = fitness ? i + 4 : i;
+              const I = fitness
+                ? fitnessIcons[i]
+                : [House, LayoutGrid, Search, Settings][i];
               return (
                 <Button
                   key={a}
-                  className={i === page ? "active" : ""}
-                  onClick={() => go(i)}
+                  aria-current={index === page ? "page" : undefined}
+                  className={index === page ? "active" : ""}
+                  onClick={() => go(index)}
                 >
                   <I />
                   {a}
@@ -335,8 +371,10 @@ function App() {
           </div>
         </div>
       </header>
-      <main className="wrap" key={page}>
-        {page === 0 ? (
+      <main className="wrap" key={fitness ? "fitness" : page}>
+        {fitness ? (
+          <Fitness tab={page - 4} tool={entry} date={date} home={() => go(0)} />
+        ) : page === 0 ? (
           <>
             <div className="hero">
               <h1>{h < 12 ? "早安" : h < 18 ? "午安" : "晚安"}，Adam</h1>
