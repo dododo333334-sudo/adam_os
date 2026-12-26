@@ -23,7 +23,7 @@ try {
     }).format(new Date());
     const record = {
       日期: today,
-      動作: "測試",
+      動作: "滑輪下拉（橫握把）",
       重量: 10,
       次數: 8,
       每邊: "是",
@@ -43,7 +43,15 @@ try {
         fetchedAt: new Date().toISOString(),
         unavailable: ["health"],
         data: {
-          menu: [{ 日期: today, 課表: "測試課表" }],
+          menu: [
+            {
+              日期: today,
+              課表: "測試課表",
+              動作: "器械下拉（橫握把）",
+              組數: 3,
+            },
+          ],
+          exercises: [],
           records: [record, record, { ...record, ID: "warm", 熱身組: "是" }],
           body: [{ 日期: today, "體重 (kg)": 68.5 }],
           steps: [{ 日期: today, 步數: 0 }],
@@ -51,6 +59,18 @@ try {
           reviews: [{ 週起始日: today, 課表調整與原因: "長文字".repeat(60) }],
         },
       };
+      if (req.postDataJSON().sections.length === 1) {
+        assert.deepEqual(req.postDataJSON().sections, ["records"]);
+        payload.data.records = [
+          {
+            ...record,
+            日期: req.postDataJSON().to,
+            單位: "lb",
+            ID: "old",
+            動作: "器械下拉（橫握把）",
+          },
+        ];
+      }
       return route.fulfill({
         headers: { "Access-Control-Allow-Origin": "*" },
         json:
@@ -102,6 +122,45 @@ try {
       );
       if (connected && i === 1)
         assert.equal(await p.locator("dd").innerText(), "160 kg");
+      if (i === 1) {
+        await click("動作圖鑑");
+        const picker = p.locator(".figurePanel select").first();
+        assert.equal(await p.locator(".human .tone2").count(), 4);
+        await p
+          .getByRole("button", { name: "股四頭", exact: true })
+          .press("Enter");
+        assert.equal(await picker.inputValue(), "腿推機");
+        await click("清除篩選");
+        await click("背面");
+        assert.equal(await p.locator(".human g[aria-label=股四頭]").count(), 0);
+        await click("背面");
+        await picker.selectOption("器械下拉（橫握把）");
+        assert.equal(
+          await p.locator(".human g[aria-label=背闊肌] .tone2").count(),
+          2,
+        );
+        if (connected) {
+          await click("課表分布");
+          await p.getByText("預計 3 組").waitFor();
+          await click("實際訓練");
+          await click("載入前一年");
+          await p.getByText(/已載入/).waitFor();
+          await p.locator(".historyRange button:enabled").waitFor();
+          await picker.selectOption("器械下拉（橫握把）");
+          await p.getByText("共 2 天").waitFor();
+          assert.equal(await p.locator(".trend strong").innerText(), "160 kg");
+          await p.locator(".trend select").selectOption({ index: 1 });
+          assert.equal(
+            await p.locator(".trend strong").innerText(),
+            "72.57 kg",
+          );
+        }
+        assert(
+          await p.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+      }
       if (connected && i === 2)
         assert((await p.locator(".fit").innerText()).includes("68.5"));
       if (width === 390 || width === 1440)
