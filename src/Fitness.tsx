@@ -14,6 +14,7 @@ import {
   Link2,
   Play,
 } from "lucide-react";
+import { Analysis } from "./muscles/Analysis";
 import { Sheet, Button } from "./ui";
 import type { Tool } from "./model";
 import {
@@ -100,7 +101,7 @@ export function Fitness({
     fail("");
     open(false);
   }
-  async function sync(key: string) {
+  async function sync(key: string, before?: string) {
     request.current?.abort();
     const c = new AbortController();
     request.current = c;
@@ -108,9 +109,26 @@ export function Fitness({
     loading(true);
     fail("");
     try {
-      const result = await loadFitness(key, taipei(new Date()), c.signal);
+      const result = await loadFitness(
+        key,
+        taipei(new Date()),
+        c.signal,
+        before,
+      );
       if (!c.signal.aborted) {
-        set(result);
+        if (before && snapshot) {
+          set({
+            ...snapshot,
+            since: result.since,
+            data: {
+              ...snapshot.data,
+              records: [
+                ...(result.data.records || []),
+                ...(snapshot.data.records || []),
+              ],
+            },
+          });
+        } else set(result);
         token.current = key;
         open(false);
       }
@@ -165,12 +183,7 @@ export function Fitness({
     </a>
   );
   const map = (
-    <a
-      className="fitMap"
-      href={workout + "#map"}
-      target="_blank"
-      rel="noopener noreferrer"
-    >
+    <a className="fitMap" href="#/fitness/training">
       <Dumbbell />
       人體肌肉圖與容量趨勢
       <ArrowUpRight />
@@ -336,27 +349,45 @@ export function Fitness({
         </>
       )}
       {tab === 1 && (
-        <section className="panel">
-          <h2>最近一次訓練{last ? " · " + md(last) : ""}</h2>
-          {latest?.length ? (
-            <>
-              <p>正式組容量以公斤合計，每邊重量計入雙側。</p>
-              <dl>
-                {latest.map((r) => (
-                  <div key={String(r.ID)}>
-                    <dt>
-                      {String(r.動作)} · 第 {String(r.第幾組)} 組
-                    </dt>
-                    <dd>{fmt(volume(r))} kg</dd>
-                  </div>
-                ))}
-              </dl>
-            </>
-          ) : (
-            <p>{empty(sets, "訓練紀錄")}</p>
+        <>
+          {snapshot?.data.records && (
+            <div className="bar historyRange">
+              <span>已載入 {snapshot.since} 起的紀錄</span>
+              <button
+                disabled={busy}
+                onClick={() => sync(token.current, snapshot.since)}
+              >
+                載入前一年
+              </button>
+            </div>
           )}
-          {map}
-        </section>
+          <Analysis
+            key={snapshot?.fetchedAt || "offline"}
+            snapshot={snapshot}
+            sets={sets}
+            today={today}
+          />
+          <section className="panel">
+            <h2>最近一次訓練{last ? " · " + md(last) : ""}</h2>
+            {latest?.length ? (
+              <>
+                <p>正式組容量以公斤合計，每邊重量計入雙側。</p>
+                <dl>
+                  {latest.map((r) => (
+                    <div key={String(r.ID)}>
+                      <dt>
+                        {String(r.動作)} · 第 {String(r.第幾組)} 組
+                      </dt>
+                      <dd>{fmt(volume(r))} kg</dd>
+                    </div>
+                  ))}
+                </dl>
+              </>
+            ) : (
+              <p>{empty(sets, "訓練紀錄")}</p>
+            )}
+          </section>
+        </>
       )}
       {tab === 2 && (
         <div className="fitGrid">

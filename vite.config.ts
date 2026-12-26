@@ -10,7 +10,7 @@ export default defineConfig({
     tailwind(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["lake.webp", "logo.svg", "192.png", "512.png"],
+      includeAssets: ["muscles.webp", "lake.webp", "logo.svg", "192.png", "512.png"],
       manifest: {
         scope: base,
         lang: "zh-TW",

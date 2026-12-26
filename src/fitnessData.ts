@@ -12,6 +12,7 @@ const names = [
   "health",
   "reviews",
   "settings",
+  "exercises",
 ] as const;
 type Section = (typeof names)[number];
 const response = z.object({
@@ -23,6 +24,7 @@ const response = z.object({
   unavailable: z.array(z.string()),
 });
 export type Snapshot = {
+  since: string;
   data: Partial<Record<Section, Row[]>>;
   missing: string[];
   fetchedAt: string;
@@ -46,8 +48,11 @@ export async function loadFitness(
   key: string,
   today: string,
   signal: AbortSignal,
+  before?: string,
 ): Promise<Snapshot> {
   if (!configured) throw new Error();
+  const from = shift(before || today, before ? -365 : -89);
+  const sections = before ? (["records"] as const) : names;
   const r = await fetch(url, {
     method: "POST",
     cache: "no-store",
@@ -58,9 +63,9 @@ export async function loadFitness(
     body: JSON.stringify({
       action: "fitness",
       key,
-      from: shift(today, -89),
-      to: week(today)[6],
-      sections: names,
+      from,
+      to: before ? shift(before, -1) : week(today)[6],
+      sections,
     }),
   });
   if (!r.ok) throw new Error();
@@ -68,13 +73,13 @@ export async function loadFitness(
   if (payload?.error === "unauthorized") throw new Error("auth");
   const parsed = response.parse(payload);
   if (parsed.today !== today) throw new Error();
-  const missing = names.filter(
+  const missing = sections.filter(
     (n) => parsed.unavailable.includes(n) || !Array.isArray(parsed.data[n]),
   );
-  if (missing.length === names.length) throw new Error();
+  if (missing.length === sections.length) throw new Error();
   const data: Snapshot["data"] = {};
-  for (const n of names) if (!missing.includes(n)) data[n] = parsed.data[n];
-  return { data, missing, fetchedAt: parsed.fetchedAt };
+  for (const n of sections) if (!missing.includes(n)) data[n] = parsed.data[n];
+  return { since: from, data, missing, fetchedAt: parsed.fetchedAt };
 }
 export function number(v: Row[string] | undefined) {
   if (typeof v !== "number" && (typeof v !== "string" || !v.trim()))

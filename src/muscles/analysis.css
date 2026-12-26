@@ -1,0 +1,249 @@
+.analysis {
+  --mainMuscle: #d64545;
+  --assistMuscle: #f5a3a3;
+  --neutralMuscle: #555b66;
+  --selectedMuscle: #ff3333;
+  margin-bottom: var(--gap);
+}
+.analysisGrid {
+  display: grid;
+  grid-template-columns: 1.08fr 1fr;
+  align-items: start;
+  gap: var(--gap);
+}
+.fit .analysisGrid .panel {
+  margin: 0;
+}
+.fit .figurePanel {
+  padding: 18px;
+  background: #070911;
+  color: #f2f3f9;
+  text-align: center;
+}
+.anatomyTools,
+.muscleKey,
+.choice,
+.rangeBar,
+.musclePicker,
+.movement {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.choice,
+.rangeBar {
+  margin-bottom: 14px;
+}
+.choice {
+  padding: 4px;
+  border-radius: 15px;
+  background: var(--line);
+}
+.fit .analysis button {
+  font-size: 14px;
+  color: var(--ink);
+  flex: 1;
+  border-radius: 12px;
+}
+.fit .analysis button[aria-pressed="true"] {
+  background: var(--card);
+  font-weight: 700;
+  color: var(--accent);
+  box-shadow: var(--shadow);
+}
+.fit .analysis .anatomyTools button {
+  color: #cdd2df;
+  font-weight: 400;
+  background: none;
+}
+.anatomyTools svg {
+  width: 15px;
+}
+.human {
+  width: 100%;
+  height: auto;
+  max-height: 490px;
+  isolation: isolate;
+  display: block;
+  touch-action: manipulation;
+}
+.human [role="button"] {
+  cursor: pointer;
+  outline: none;
+}
+.human path {
+  fill: transparent;
+  stroke: none;
+}
+.human .tone2 {
+  fill: var(--mainMuscle);
+  opacity: 0.85;
+  mix-blend-mode: hard-light;
+}
+.human .tone1 {
+  fill: var(--assistMuscle);
+  opacity: 0.82;
+  mix-blend-mode: screen;
+}
+.human g[aria-pressed="true"] path,
+.human g:focus-visible path {
+  stroke: var(--selectedMuscle);
+  stroke-width: 7;
+  mix-blend-mode: normal;
+  opacity: 0.9;
+}
+.human g:focus-visible path {
+  stroke: white;
+}
+.muscleKey {
+  justify-content: center;
+  gap: 19px;
+  color: #dde1ee;
+  font-size: 13px;
+  margin: 14px 0 18px;
+}
+.muscleKey span:before {
+  content: "";
+  display: inline-block;
+  border-radius: 50%;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  background: var(--neutralMuscle);
+}
+.muscleKey span:first-child:before {
+  background: var(--mainMuscle);
+}
+.muscleKey span:nth-child(2):before {
+  background: var(--assistMuscle);
+}
+.musclePicker {
+  width: 100%;
+  font-size: 14px;
+  gap: 10px;
+}
+.musclePicker select {
+  font: inherit;
+  font-size: 16px;
+  min-width: 0;
+  flex: 1;
+  padding: 8px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 11px;
+  height: 46px;
+}
+.musclePicker select:focus-visible {
+  outline: 2px solid var(--blue);
+}
+.figurePanel select {
+  color-scheme: dark;
+  background: #19202d;
+  color: white;
+  border-color: #343b46;
+}
+.fit .movements .bar button {
+  flex: none;
+  color: var(--accent);
+}
+.movements .musclePicker {
+  margin: 15px 0;
+}
+.fit .movement {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  border-radius: 0;
+}
+.movement b {
+  flex: none;
+  color: var(--accent);
+}
+.tags > div {
+  margin: 8px 0;
+}
+.tags b {
+  display: inline-block;
+  border-radius: 7px;
+  background: var(--assistMuscle);
+  color: #491919;
+  margin-right: 10px;
+  font-size: 13px;
+  padding: 3px 8px;
+}
+.tags div:first-child b {
+  color: white;
+  background: #b02e35;
+}
+.trend {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 15px;
+}
+.trend svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 185px;
+}
+.trend .bar {
+  font-size: 13px;
+  color: var(--quiet);
+}
+.trend h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--ink);
+}
+.trend strong {
+  font-size: 26px;
+  margin-right: 12px;
+  color: var(--accent);
+}
+.trend li.bar {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.trend li b {
+  flex: none;
+  color: var(--ink);
+}
+@media (max-width: 760px) {
+  .analysisGrid {
+    grid-template-columns: 1fr;
+  }
+  .fit .figurePanel {
+    padding: 14px;
+  }
+  .analysis .rangeBar button {
+    font-size: 13px;
+  }
+  .human {
+    max-height: none;
+  }
+}
+.fit .analysisGrid .panel.movements {
+  margin-top: 0;
+}
+.fit .historyRange {
+  font-size: 13px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.figurePanel .musclePicker:first-child {
+  margin-bottom: 5px;
+}
+.human {
+  background: #070911;
+}
+@media (max-width: 760px) {
+  .trend,
+  .movements,
+  .musclePicker {
+    scroll-margin-bottom: 105px;
+  }
+}
