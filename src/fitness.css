@@ -244,3 +244,22 @@
     font-size: 12px;
   }
 }
+
+.sheet .fitRemember {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-bottom: 0;
+  cursor: pointer;
+  font-size: 15px;
+}
+.sheet .fitRemember input:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+.sheet .fitRememberHelp {
+  margin: 0 0 16px 32px;
+  font-size: 14px;
+  color: color-mix(in srgb, var(--sub) 75%, var(--ink));
+}

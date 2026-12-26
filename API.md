@@ -1,5 +1,5 @@
 # 資料契約
-目前無遠端端點。JSON 備份包含 version 1、theme（系統、淺色、深色）、groups、tools、favorites。完整型別見 src/model.ts。匯入需通過 schema、ID 唯一性及參照檢查，再經使用者確認覆蓋。空網址代表尚未設定。HTTPS 限制無法判斷目的網站是否可信。
+入口設定沒有遠端端點。JSON 備份包含 version 1、theme（系統、淺色、深色）、groups、tools、favorites。完整型別見 src/model.ts。匯入需通過 schema、ID 唯一性及參照檢查，再經使用者確認覆蓋。空網址代表尚未設定。HTTPS 限制無法判斷目的網站是否可信。
 ## 摘要
 在 src/api.tsx providers 加入 summary({id,load,render})。id 對應 SummaryData 的九種鍵，load 接受 AbortSignal，回傳對應型別的 Promise。請檢查 HTTP 狀態、驗證回應、設定逾時，沒有資料時隱藏。移除註冊即停用。禁止將摘要存入備份。
 ## 雲端
@@ -28,3 +28,10 @@ src/fitnessData.ts 以 text/plain POST 傳送 action=fitness、key、from、to �
 ### 正式部署驗證
 
 Pages 僅在建置步驟接收 VITE_FITNESS_ENDPOINT 公開網址。前端只向該部署發送 POST，不採用工具清單內的自訂網址。成功和部分成功回應的 version 必須是 1，timeZone 必須是 Asia/Taipei，today、from、to 必須與本次查詢完全相符，否則拒絕更新。收到 unauthorized 時清除已載入資料及本次金鑰，沒有後備的匿名讀取路徑。
+
+
+### 健身中心的裝置記憶
+
+只有勾選「記住此裝置」且 fitness 回應驗證通過後，才會以 Web Crypto 產生不可匯出的 AES-GCM 金鑰，使用隨機 12 位元組 IV 加密唯讀金鑰。IndexedDB 的 adam-os.fitness 資料庫將密文、IV 及 CryptoKey 存在 credentials 內，索引和附加驗證資料均使用該次建置的公開端點，避免不同部署沿用。持久化金鑰與密文在相同來源內，同來源程式仍可呼叫解密。無法使用加密或儲存時顯示提示，絕不降級保存明文。入口設定與備份格式不變。
+
+只在進入健身中心時讀取並自動同步，切換健身分頁不重送。網路錯誤可重試。收到 unauthorized 或手動清除時移除該端點的已存金鑰及畫面資料，透過 BroadcastChannel 通知同一瀏覽器的其他健身分頁中斷連線，通知不含任何密鑰或個人資料。瀏覽器不支援 BroadcastChannel 時其他已開啟分頁須自行關閉。
