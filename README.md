@@ -30,13 +30,13 @@ GitHub Pages 為公開靜態網站。同一帳號 github.io 底下的專案共�
 
 首頁、分類及搜尋的預設健身紀錄（t1）會開啟 #/fitness。從「開始訓練」前往原有網址，未填時開啟訓練誌今日頁。「訓練分析」內可直接查看互動肌群圖與容量，原網站的分析頁仍保留。四個分頁都能直接重新整理。離開健身中心或重新整理後，需重新連線。
 
-正式資料預設停用。GitHub Pages 發布不會更新 Apps Script。啟用順序如下。
+正式站在 GitHub Pages 建置時指定已核對的 workout-map 網頁應用程式公開網址。本機預設不連線。GitHub Pages 發布不會更新 Apps Script。
 
 1. 在健身試算表繫結的 Apps Script 專案核對 workout-map 的 fitness v1 版本、存取權限與指令碼屬性 ADAM_FITNESS_READ_KEY。使用密碼管理器建立 64 位隨機十六進位字元，金鑰只放在指令碼屬性和本人使用的密碼管理器。保留原有部署網址，確認新版在原訓練網站與捷徑仍可使用。
-2. 在 GitHub 專案 Settings → Secrets and variables → Actions → Variables 設定 VITE_FITNESS_ENDPOINT。僅填已確認屬於本人的正式 Apps Script 網頁應用程式公開網址，結尾須為 /exec。此值會公開，禁止填入金鑰、私人試算表網址或其他憑證。
-3. 合併至 main 或在 main 手動執行 Deploy Adam OS。變數留空會停用連線，格式有誤則停止建置。網址格式檢查無法驗證擁有者。
+2. 若更新原部署，保留同一個 /exec 網址。若更換部署，先在 Apps Script「管理部署作業」核對專案與公開網址，經審查再更新 .github/workflows/pages.yml 內的 VITE_FITNESS_ENDPOINT。網址會公開，禁止填入金鑰、私人試算表網址或其他憑證。
+3. 合併至 main 或在 main 手動執行 Deploy Adam OS。只有原儲存庫使用這個正式網址，分支複製的儲存庫預設不啟用。
 4. 進入健身中心，使用臨時測試金鑰確認跨來源連線、錯誤金鑰、資料範圍、各分頁與空資料。撤銷測試金鑰後按更新，應清除已載入資料。改用本人的新金鑰驗收。每次僅在網站連線對話框輸入，勿放入建置變數、網址、備份或儲存庫。
-5. 要立即停用新查詢，移除伺服器端指令碼屬性。清除已開啟頁面的資料請按中斷連線。若要隱藏連線入口，另移除上述 GitHub 變數後重新發布。原訓練網站使用獨立的舊介面。
+5. 要立即停用新查詢，移除伺服器端指令碼屬性。清除已開啟頁面的資料請按中斷連線。若要隱藏連線入口，另移除工作流程中的 VITE_FITNESS_ENDPOINT 後重新發布。原訓練網站使用獨立的舊介面。
 
 執行 npm test 後，在相同的 3000 預覽伺服器執行 node fitness.test.mjs。測試連線流程時，另執行 VITE_FITNESS_ENDPOINT=https://script.google.com/macros/s/mock/exec npm run dev -- --port 3001，再以 FITNESS_TEST_URL=http://localhost:3001/adam_os/ node fitness.test.mjs 測試。Playwright 攔截模擬請求，無需真實金鑰。
 

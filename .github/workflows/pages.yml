@@ -25,13 +25,9 @@ jobs:
       - run: npm run lint
       - name: Build Adam OS
         env:
-          VITE_FITNESS_ENDPOINT: ${{ vars.VITE_FITNESS_ENDPOINT }}
-        run: |
-          if [[ -n "$VITE_FITNESS_ENDPOINT" && ! "$VITE_FITNESS_ENDPOINT" =~ ^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$ ]]; then
-            echo "::error::Invalid fitness deployment URL"
-            exit 1
-          fi
-          npm run build
+          # Public workout-map deployment URL only. Never put a read key here.
+          VITE_FITNESS_ENDPOINT: ${{ github.repository == 'dododo333334-sudo/adam_os' && 'https://script.google.com/macros/s/AKfycbzSymt5VIeszrfpBFbBAP7dCKQ8QizmnXb-XqA6J5PVrlTNA8egX3K6lQz-t9gbmPs6kA/exec' || '' }}
+        run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
