@@ -14,6 +14,8 @@ import {
   Link2,
   Play,
 } from "lucide-react";
+import { WeeklyReport, Recovery } from "./Coach";
+import { healthSeries, note, reports } from "./coachData";
 import { Analysis } from "./muscles/Analysis";
 import { Sheet, Button } from "./ui";
 import type { Tool } from "./model";
@@ -152,13 +154,19 @@ export function Fitness({
   const dates = new Set(sets?.map((r) => r.日期)),
     planned = new Set(data.menu?.map((r) => r.日期));
   const sessions = days.filter((d) => dates.has(d)).length;
-  const steps = number(data.steps?.find((r) => r.日期 === today)?.步數);
+  const series = healthSeries(data.health, data.steps, today);
+  const dailySteps = series.find((s) => s.name === "步數")?.latest;
+  const steps = dailySteps?.day === today ? dailySteps.value : null;
   const goal = number(
     data.settings?.find((r) => r.項目 === "每日步數目標")?.設定值,
   );
   const body = recent(data.body, today),
-    health = recent(data.health, today),
-    reviews = recent(data.reviews, today, "週起始日");
+    health = series.flatMap(({ name, unit, latest }) =>
+      latest && name !== "步數"
+        ? [{ 日期: latest.day, [name + " (" + unit + ")"]: latest.value }]
+        : [],
+    ),
+    reviews = reports(data.reviews, today);
   const last = [...dates].map(String).sort().at(-1);
   const latest = sets?.filter((r) => r.日期 === last);
   const status = busy
@@ -340,14 +348,16 @@ export function Fitness({
             </section>
             <section className="panel">
               <h2>教練建議</h2>
-              <p>
-                {String(
-                  coach?.課表調整與原因 ??
-                    (coach
-                      ? "本週尚無調整建議。"
-                      : empty(data.reviews, "教練週報")),
-                )}
+              {coach && <small>{coach.週起始日} 起的週報</small>}
+              <p className="coachSnippet">
+                {coach
+                  ? note(coach.課表調整與原因) || "這期週報未填寫調整建議。"
+                  : empty(data.reviews, "教練週報")}
               </p>
+              <a className="fitMap" href="#/fitness/coach">
+                查看週報與恢復數據
+                <ArrowUpRight />
+              </a>
             </section>
           </div>
         </>
@@ -440,27 +450,25 @@ export function Fitness({
           </section>
         </div>
       )}
-      {tab === 3 &&
-        (!reviews.length ? (
-          <section className="panel">
-            <h2>每週回顧</h2>
-            <p>{empty(data.reviews, "教練週報")}</p>
-          </section>
-        ) : (
-          reviews.map((row, i) => (
-            <section className="panel" key={i}>
-              <h2>{String(row.週起始日)} 當週</h2>
-              {Object.entries(row)
-                .filter(([k, v]) => k !== "週起始日" && v != null)
-                .map(([k, v]) => (
-                  <div key={k}>
-                    <h3>{k}</h3>
-                    <p>{String(v)}</p>
-                  </div>
-                ))}
-            </section>
-          ))
-        ))}
+      {tab === 3 && (
+        <div
+          className="fitGrid coachGrid"
+          key={snapshot?.fetchedAt || "offline"}
+        >
+          <WeeklyReport
+            today={today}
+            sets={sets}
+            reviews={reviews}
+            message={empty(data.reviews, "教練週報")}
+          />
+          <Recovery
+            series={series}
+            health={data.health}
+            steps={data.steps}
+            connected={!!snapshot}
+          />
+        </div>
+      )}
       {snapshot ? (
         <button className="fitExit" onClick={clear}>
           中斷連線並清除畫面資料

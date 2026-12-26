@@ -1,0 +1,135 @@
+.fit .coachSnippet {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.coachGrid {
+  align-items: start;
+}
+.coachGrid .panel {
+  min-width: 0;
+}
+.fit .coachReport select {
+  margin: 0;
+  padding: 8px;
+  width: auto;
+  min-height: 44px;
+  max-width: 65%;
+}
+.fit .panel .weekFacts {
+  font-size: 13px;
+}
+.coachLead {
+  margin: 16px 0 8px;
+  padding: 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--card));
+}
+.fit .coachLead h3 {
+  margin: 0;
+  color: var(--accent);
+  font-size: 16px;
+}
+.fit .coachLead p {
+  margin: 8px 0 0;
+  line-height: 1.7;
+  font-size: 15px;
+  color: var(--ink);
+}
+.coachLead div {
+  border-top: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+  margin-top: 12px;
+  padding-top: 12px;
+  font-size: 14px;
+  white-space: pre-line;
+}
+.coachLead b {
+  color: var(--accent);
+  margin-right: 8px;
+}
+.coachReport details + details {
+  border-top: 1px solid var(--line);
+}
+.coachReport summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  font-weight: 600;
+}
+.coachReport summary::-webkit-details-marker {
+  display: none;
+}
+.coachReport summary svg {
+  width: 17px;
+  color: var(--quiet);
+}
+.coachReport details[open] svg {
+  transform: rotate(180deg);
+}
+.fit .coachReport details p {
+  margin: 0 0 16px;
+  line-height: 1.75;
+}
+.recoveryQuick {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 14px;
+}
+.fit .recoveryQuick button {
+  padding: 10px 3px;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  gap: 5px;
+  color: var(--ink);
+}
+.recoveryQuick span {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--quiet);
+  font-size: 13px;
+  font-weight: 500;
+}
+.recoveryQuick svg {
+  width: 15px;
+  height: 15px;
+}
+.fit .recoveryQuick button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--card));
+  color: var(--accent);
+}
+.fit .recoveryQuick button:disabled {
+  opacity: 1;
+  cursor: default;
+  color: var(--quiet);
+}
+.fit .recovery .trend {
+  margin-top: 12px;
+  padding-top: 6px;
+}
+.fit .recovery .trend strong + span {
+  font-size: 13px;
+  color: var(--quiet);
+}
+.fit .recovery .baseline {
+  margin-top: 6px;
+  color: var(--ink);
+  line-height: 1.7;
+}
+.coachGrid :is(button, summary, select) {
+  scroll-margin-bottom: 108px;
+}
+@media (max-width: 390px), (min-width: 761px) and (max-width: 850px) {
+  .fit .recoveryQuick button {
+    font-size: 14px;
+  }
+  .recoveryQuick span {
+    font-size: 12px;
+  }
+}

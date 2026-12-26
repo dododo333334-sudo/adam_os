@@ -42,11 +42,11 @@ try {
       assert.equal(req.method(), "POST");
       assert.equal(req.postDataJSON().key, key);
       const payload = {
-        result: "partial",
+        result: incomplete ? "partial" : "success",
         version: 1,
         today,
         fetchedAt: new Date().toISOString(),
-        unavailable: ["health"],
+        unavailable: incomplete ? ["health"] : [],
         data: {
           menu: [
             {
@@ -74,9 +74,59 @@ try {
             { 日期: day(1), "體重 (kg)": 72 },
             { 日期: day(-3), "體重 (kg)": null },
           ],
+          health: [
+            { 日期: day(1), "睡眠 (分鐘)": 999 },
+            {
+              日期: today,
+              "睡眠 (分鐘)": 445,
+              "HRV (ms)": 57.86,
+              "血氧 (%)": 98,
+              "運動 (分鐘)": 0,
+              "深層睡眠 (分鐘)": 65,
+              "REM 睡眠 (分鐘)": 90,
+              "活動熱量 (kcal)": 360,
+              "呼吸速率 (次/分)": 17,
+              "VO₂ Max (mL/kg/min)": 43,
+            },
+            {
+              日期: day(-1),
+              "睡眠 (分鐘)": 390,
+              "靜止心率 (bpm)": 56,
+              "HRV (ms)": 54,
+            },
+            { 日期: day(-1), "睡眠 (分鐘)": 420, "靜止心率 (bpm)": null },
+            {
+              日期: day(-4),
+              "睡眠 (分鐘)": null,
+              "靜止心率 (bpm)": 0,
+              "HRV (ms)": 50,
+            },
+            { 日期: day(-14), "睡眠 (分鐘)": 360, "血氧 (%)": 97 },
+            { 日期: day(-15), "睡眠 (分鐘)": 480 },
+          ],
           steps: [{ 日期: today, 步數: 0 }],
           settings: [{ 項目: "每日步數目標", 設定值: 7000 }],
-          reviews: [{ 週起始日: today, 課表調整與原因: "長文字".repeat(60) }],
+          reviews: [
+            { 週起始日: day(1), 課表調整與原因: "未來建議" },
+            { 週起始日: today, 課表調整與原因: " " },
+            {
+              週起始日: day(-7),
+              課表調整與原因: "上期建議",
+              是否需要減量週: true,
+            },
+            {
+              週起始日: today,
+              課表調整與原因:
+                "上次下拉每組完成 8 下，這次先維持重量，觀察最後一組的次數。",
+              是否需要減量週: false,
+              上次調整成效: "完成目標次數。",
+              肌力變化: "上次 7 下，這次 8 下。",
+              各肌群訓練量: "長文字".repeat(60),
+              恢復狀況: "週末有紀錄。",
+              停滯動作: "無",
+              減脂保肌成效: "尚待觀察。",
+            },
+          ],
         },
       };
       if (req.postDataJSON().sections.length === 1) {
@@ -265,7 +315,54 @@ try {
           ),
         );
       }
-      if (i === 2 || i === 1 || width === 390 || width === 1440)
+      if (i === 3 && connected) {
+        const report = p.locator(".coachReport"),
+          recovery = p.locator(".recovery");
+        const week = p.getByLabel("週報起始日");
+        assert.equal(await week.locator("option").count(), 2);
+        assert.match(await report.innerText(), /訓練 1 天 · 1 組 · 160 kg/);
+        assert.match(await report.innerText(), /是否需要減量週 否/);
+        assert.equal(await report.locator("details").count(), 6);
+        await report.getByText("各肌群訓練量").press("Enter");
+        assert(await report.getByText(/長文字/).isVisible());
+        assert(
+          await p.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+        await week.selectOption("1");
+        assert.match(await report.innerText(), /上期建議/);
+        assert.match(await report.innerText(), /是否需要減量週 是/);
+        assert.match(await report.innerText(), /訓練 0 天/);
+        await week.selectOption("0");
+        assert.deepEqual(
+          await recovery.locator(".recoveryQuick b").allTextContents(),
+          ["7 時 25 分", "56 bpm", "57.86 ms"],
+        );
+        const metric = p.getByLabel("健康指標");
+        const baseline = recovery.locator(".baseline");
+        assert.match(await baseline.innerText(), /6 時 30 分（2 天）/);
+        assert.match(await baseline.innerText(), /\+55 分鐘/);
+        await recovery.getByLabel("量測日").selectOption(day(-1));
+        assert.match(await baseline.innerText(), /7 時 0 分（2 天）/);
+        await recovery.getByRole("button", { name: /HRV/ }).press("Enter");
+        assert.equal(await metric.inputValue(), "HRV");
+        assert.match(await baseline.innerText(), /52 ms（2 天）/);
+        assert.match(await baseline.innerText(), /\+5.86 ms/);
+        await metric.selectOption("靜止心率");
+        assert.match(await baseline.innerText(), /沒有可比較/);
+        await metric.selectOption("血氧");
+        assert.match(await baseline.innerText(), /\+1 個百分點/);
+        assert.equal(await metric.locator("option:enabled").count(), 11);
+        await metric.selectOption("運動");
+        assert.equal(await recovery.locator("strong").innerText(), "0 分鐘");
+        await metric.selectOption("睡眠");
+      }
+      if (i === 3 && !connected) {
+        await p.getByText(/連線後即可查看教練週報/).waitFor();
+        assert.equal(await p.locator(".recovery strong").count(), 0);
+      }
+      if (i > 0 || width === 390 || width === 1440)
         await p.screenshot({
           path: "shots/fitness-" + width + "-" + i + ".png",
           fullPage: true,
@@ -295,8 +392,14 @@ try {
           ["68 kg", "—", "—"],
         );
         await click("教練分析");
+        await p.getByText("暫時無法讀取健康數據。").waitFor();
+        assert.equal(await p.locator(".recovery strong").innerText(), "0 步");
       }
+      await click("總覽");
+      await p.locator('.fitMap[href="#/fitness/coach"]').click();
+      await p.locator(".coachReport").waitFor();
       await click("中斷連線並清除畫面資料");
+      assert.equal(await p.locator(".recovery strong").count(), 0);
       assert.equal(await p.getByText(/長文字/).count(), 0);
     }
     await p.reload();
