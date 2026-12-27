@@ -1,3 +1,4 @@
+import { portfolio, type Update } from "./portfolio";
 import { z } from "zod";
 export const endpoint = import.meta.env.VITE_FINANCE_ENDPOINT;
 // Identifies the isolated test harness only. Permission checks belong to the API.
@@ -140,6 +141,7 @@ const dashboard = z.strictObject({
   timeZone: z.literal("Asia/Taipei"),
   month,
   issues: z.array(str),
+  portfolio: portfolio.optional(),
   months: z
     .array(
       z.strictObject({
@@ -178,6 +180,7 @@ const dashboard = z.strictObject({
         item: str,
         amount: cash,
         impact: num.nullable(),
+        budgetDelta: num.optional(),
         time: num,
       }),
     )
@@ -189,6 +192,7 @@ export type Goal = NonNullable<Dashboard["goals"]>[number];
 export type Cap = Dashboard["months"][number]["limits"][number];
 export type Fixed = z.infer<typeof fixed>;
 export type Mutation =
+  | Update
   | { action: "saveBudget"; rule: z.infer<typeof rule> }
   | {
       action: "saveGoal" | "confirmFixed";

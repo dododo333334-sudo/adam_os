@@ -50,7 +50,12 @@ function doPost(e) {
 }
 // Only these operations are exposed by doPost. Never accept an identity or role from JSON.
 const financeReads = ["month", "dashboard"];
-const financeWrites = ["saveBudget", "saveGoal", "confirmFixed"];
+const financeWrites = [
+  "saveBudget",
+  "saveGoal",
+  "confirmFixed",
+  ...Object.keys(portfolioTables_()),
+];
 function ownerProperties_() {
   const p = PropertiesService.getScriptProperties().getProperties();
   const email = Session.getActiveUser().getEmail();
@@ -74,12 +79,15 @@ function validKey_(key, digest) {
 function authorize_(q) {
   const p = ownerProperties_();
   const actions = [...financeReads, ...financeWrites];
-  const granted = p.FINANCE_ACTIONS === undefined
-    ? actions
-    : p.FINANCE_ACTIONS.split(",").map(name => name.trim());
+  const granted =
+    p.FINANCE_ACTIONS === undefined
+      ? actions
+      : p.FINANCE_ACTIONS.split(",").map((name) => name.trim());
   require_(
-    q && actions.includes(q.action) && granted.includes(q.action) &&
-    validKey_(q.key, p.FINANCE_KEY_SHA256),
+    q &&
+      actions.includes(q.action) &&
+      granted.includes(q.action) &&
+      validKey_(q.key, p.FINANCE_KEY_SHA256),
     "unauthorized",
   );
   return p;
@@ -97,8 +105,7 @@ function handle_(q) {
   );
   return locked_(() => {
     const ss = SpreadsheetApp.openById(authorize_(q).FINANCE_SHEET_ID);
-    if (q.action === "saveGoal" || q.action === "confirmFixed")
-      return writeRecord_(ss, q);
+    if (write && q.action !== "saveBudget") return writeRecord_(ss, q);
     if (q.action === "dashboard") return dashboard_(ss, q.month);
     const sheet = ss.getSheetByName("預算設定");
     const rules = rules_(sheet);
@@ -170,13 +177,18 @@ function previewFinance() {
     ["預算設定", budgetColumns],
     ["財務目標", recordColumns],
     ["固定支出", recordColumns],
-    ["資產歷史", assetColumns],
+    ...portfolioHeaders_(),
   ].map(([name, expected]) => {
     const sheet = ss.getSheetByName(name);
     if (!sheet)
       return {
         name,
-        status: ["預算設定", "財務目標", "固定支出"].includes(name)
+        status: [
+          "預算設定",
+          "財務目標",
+          "固定支出",
+          ...portfolioHeaders_().map((x) => x[0]),
+        ].includes(name)
           ? "可新增"
           : "缺表",
       };
@@ -383,6 +395,7 @@ function cash_(v) {
   return Number.isSafeInteger(v) && v >= 0 && v <= 1e12;
 }
 function validateRecord_(goal, d) {
+  if (typeof goal === "string") return validatePortfolio_(goal, d);
   if (goal) {
     require_(
       fields_(d, [
@@ -419,7 +432,13 @@ function validateRecord_(goal, d) {
     );
 }
 function records_(ss, goal) {
-  const sheet = ss.getSheetByName(goal ? "財務目標" : "固定支出");
+  const sheet = ss.getSheetByName(
+    typeof goal === "string"
+      ? portfolioTables_()[goal]
+      : goal
+        ? "財務目標"
+        : "固定支出",
+  );
   const current = new Map(),
     requests = new Map();
   for (const [request, id, revision, body] of read_(sheet, recordColumns)) {
@@ -464,7 +483,9 @@ function accounts_(ss) {
 }
 function writeRecord_(ss, q) {
   const x = q.rule,
-    goal = q.action === "saveGoal";
+    goal = Object.keys(portfolioTables_()).includes(q.action)
+      ? q.action
+      : q.action === "saveGoal";
   require_(
     fields_(x, ["id", "request", "expected", "data"]) &&
       id_(x.id) &&
@@ -485,7 +506,8 @@ function writeRecord_(ss, q) {
   else {
     const old = items.find((r) => r.id === x.id);
     require_((old?.revision || 0) === x.expected, "conflict");
-    if (goal) {
+    if (typeof goal === "string") checkPortfolio_(ss, q, items, old);
+    else if (goal) {
       require_(!old?.archived && (!x.data.archived || old), "conflict");
       if (x.data.account && !x.data.archived) {
         require_(accounts_(ss).some((a) => a.name === x.data.account));
@@ -507,6 +529,46 @@ function writeRecord_(ss, q) {
     sheet.appendRow([x.request, x.id, revision, body, new Date()]);
   }
   return { version: 2, month: q.month, id: x.id, revision };
+}
+// Resolve exclusions before inclusions. An allowance change never becomes a second expense.
+function noteImpact_(raw, kind, amount) {
+  if (kind === "內部移轉") return { impact: 0 };
+  const expense = kind === "支出" ? amount : 0;
+  const text = raw.normalize("NFKC").replace(/\s+/g, "");
+  if (!text) return { impact: expense };
+  const pending = { impact: null };
+  const excluded = /不(?:計|列)?入預算/.test(text);
+  const rest = text.replace(/不(?:計|列)?入預算/g, "");
+  const included = rest.includes("計入預算");
+  if (
+    (excluded && included) ||
+    /(?:不要|未|非|取消|勿|暫緩|別|免|不再)(?:不?計入預算|總預算)|不總預算|[?]/.test(
+      text,
+    )
+  )
+    return pending;
+  const override = text.match(/^預算影響:([+-]?\d+)$/);
+  if (override && cash_(Math.abs(Number(override[1]))))
+    return { impact: Number(override[1]) };
+  if (text.includes("預算影響")) return pending;
+  const adjustments = new Set();
+  const remainder = rest.replace(
+    /總預算(加|減|\+|-):?(?:NT\$|\$)?(金額|\d{1,3}(?:,\d{3})+|\d+)(?!\d|[,.]\d|萬|千|百|%)/gi,
+    (_, op, n) => {
+      const value = n === "金額" ? amount : Number(n.replace(/,/g, ""));
+      adjustments.add((op === "減" || op === "-" ? -1 : 1) * value);
+      return "";
+    },
+  );
+  if (/總預算/.test(remainder) || adjustments.size > 1) return pending;
+  if (adjustments.size) {
+    const delta = Array.from(adjustments)[0];
+    return cash_(Math.abs(delta))
+      ? { impact: included ? expense : 0, budgetDelta: delta }
+      : pending;
+  }
+  if (excluded) return { impact: 0 };
+  return included ? { impact: expense } : pending;
 }
 function transactions_(ss, start, end) {
   const rows = read_(ss.getSheetByName("明細"), [
@@ -534,26 +596,12 @@ function transactions_(ss, start, end) {
       "schema",
     );
     const internal = [type, category, item].some((t) =>
-      /^(轉帳|轉入|轉出|信用卡繳款|繳卡費|卡費繳款|貸款本金|償還本金|還貸本金)$/.test(
+      /^(轉帳|轉入|轉出|信用卡繳款|繳信用卡費|信用卡還款|信用卡費繳款|繳卡費|卡費繳款|貸款本金|償還本金|還貸本金)$/.test(
         t,
       ),
     );
     const kind = internal ? "內部移轉" : type;
     require_(["收入", "支出", "內部移轉"].includes(kind), "schema");
-    const tag = note.trim().match(/^預算影響[:：](-?\d+)$/);
-    const override = tag
-      ? Number(tag[1])
-      : note.trim() === "不列入預算"
-        ? 0
-        : null;
-    require_(override === null || cash_(Math.abs(override)), "schema");
-    const impact = internal
-      ? 0
-      : impact_([], {
-          expense: kind === "支出" ? amount : 0,
-          override,
-          ambiguous: !!note.trim(),
-        }).total;
     result.push({
       day,
       account,
@@ -561,7 +609,7 @@ function transactions_(ss, start, end) {
       category,
       item,
       amount,
-      impact,
+      ...noteImpact_(note, kind, amount),
       time: date.getTime(),
     });
   }
@@ -580,6 +628,8 @@ function assets_(ss, start, end) {
       seen.add(month);
       return {
         month,
+        assets: [cash, invest].every(cash_) ? cash + invest : null,
+        debt: [card, loan].every(cash_) ? card + loan : null,
         net: [cash, invest, card, loan].every(cash_)
           ? cash + invest - card - loan
           : null,
@@ -658,13 +708,19 @@ function dashboard_(ss, month) {
     }));
     months.push({ month: key, days: snapshot?.days ?? null, limits });
   }
+  const history = source("資產歷史", () => assets_(ss, "", month));
   return {
     version: 2,
     timeZone: zone,
     month,
     months,
     transactions: source("明細", () => transactions_(ss, start, month)),
-    assets: source("資產歷史", () => assets_(ss, start, month)),
+    assets:
+      history &&
+      history
+        .filter((r) => r.month > start)
+        .map(({ month, net, available }) => ({ month, net, available })),
+    portfolio: portfolio_(ss, source, history),
     accounts: source("帳戶", () => accounts_(ss)),
     goals: source("財務目標", () => records_(ss, true).items),
     fixed: source("固定支出", () => records_(ss, false).items),

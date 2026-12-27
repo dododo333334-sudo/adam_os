@@ -1,3 +1,4 @@
+import { Accounts } from "./Accounts";
 import { useEffect, useRef, useState, useMemo } from "react";
 import {
   ArrowLeft,
@@ -50,6 +51,7 @@ export function Finance({
       .format(new Date())
       .slice(0, 7),
   );
+  const [section, setSection] = useState(0);
   const [dialog, open] = useState(false),
     [edit, setEdit] = useState<Edit>(),
     [hidden, mask] = useState(false);
@@ -341,8 +343,15 @@ export function Finance({
             <Overview {...props} />
           ) : tab === 1 ? (
             <Analysis {...props} />
-          ) : (
+          ) : tab === 2 ? (
             <Planning {...props} />
+          ) : (
+            <Accounts
+              {...props}
+              section={section}
+              select={setSection}
+              submit={(m) => load(month, sessionKey(), m)}
+            />
           )}
           {edit && !hidden && (
             <Editor
@@ -356,7 +365,7 @@ export function Finance({
       ) : (
         <section className="panel p-5">
           <h2 className="flex items-center gap-2">
-            <Wallet /> {["財務總覽", "消費分析", "預算管理"][tab]}
+            <Wallet /> {["財務總覽", "消費分析", "預算管理", "帳戶管理"][tab]}
           </h2>
           <p>
             {!configured

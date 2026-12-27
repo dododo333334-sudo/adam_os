@@ -37,15 +37,22 @@ const db = {
     return add(name);
   },
 };
+let serverNow = "2032-01-20T06:00:00Z";
 const api = vm.createContext({
-  Date,
+  Date: new Proxy(Date, {
+    construct: (target, args) =>
+      Reflect.construct(target, args.length ? args : [serverNow]),
+  }),
   PropertiesService: {
     getScriptProperties: () => ({
       getProperties: () => props,
       getProperty: (k) => props[k],
     }),
   },
-  Session: { getActiveUser: () => ({ getEmail: () => user }) },
+  Session: {
+    getEffectiveUser: () => ({ getEmail: () => user }),
+    getActiveUser: () => ({ getEmail: () => user }),
+  },
   LockService: {
     getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }),
   },
@@ -71,7 +78,9 @@ const api = vm.createContext({
     createTextOutput: (s) => ({ setMimeType: () => s }),
   },
 });
-const source = readFileSync("finance-script/Code.gs", "utf8");
+const source = ["Code", "Portfolio"]
+  .map((name) => readFileSync("finance-script/" + name + ".gs", "utf8"))
+  .join("\n");
 vm.runInContext(source, api);
 const call = (q) =>
   JSON.parse(api.doPost({ postData: { contents: JSON.stringify(q) } }));
@@ -283,6 +292,8 @@ const accounts = add("帳戶", [
 const assets = add("資產歷史", [
   ["月份", "現金與存款", "投資總額", "信用卡未繳", "貸款本金", "可動用資金"],
 ]);
+api.initializePortfolio();
+api.initializePortfolio();
 const ledger = add("明細", [
   ["日期", "帳戶", "收支", "分類", "項目", "金額", "備註", "家庭", "誰付的"],
 ]);
@@ -466,6 +477,313 @@ console.log(
   "Phase 2 ledger, assets, permissions, budgets, anomaly and comparison checks OK",
 );
 
+// Legacy ledger compatibility. Keep actual cash flow independent of allowance changes.
+for (const [note, impact, delta] of [
+  ["不入預算", 0],
+  ["不計入預算", 0],
+  ["其他、【不列入預算】。", 0],
+  ["例外 不 計 入 預 算 !", 0],
+  ["這筆：計入預算。", 86],
+  ["預算影響：-42", -42],
+  ["不計入預算、計入預算", null],
+  ["取消計入預算", null],
+  ["總預算加金額", 0, 86],
+  ["本月，總預算減金額。", 0, -86],
+  ["獎勵！總預算加 １，２００ 元", 0, 1200],
+  ["總預算加：NT$2,035；不入預算", 0, 2035],
+  ["不計入預算；總預算減 95", 0, -95],
+  ["總預算加500、總預算加500", 0, 500],
+  ["計入預算、總預算加 17", 86, 17],
+  ["總預算加20，總預算減10", null],
+  ["總預算加1,23", null],
+  ["總預算加3.5", null],
+  ["總預算加250萬", null],
+  ["總預算減", null],
+  ["計入預算？", null],
+  ["其他備註", null],
+  ["", 86],
+]) {
+  const parsed = api.noteImpact_(note, "支出", 86);
+  assert.equal(parsed.impact, impact, note);
+  assert.equal(parsed.budgetDelta, delta, note);
+}
+const extra = (item, note, type = "支出") => [
+  new Date("2032-01-05T04:00Z"),
+  "生活帳戶",
+  type,
+  "餐飲",
+  item,
+  86,
+  note,
+  "",
+  "",
+];
+ledger.values.push(
+  extra("點心", "不計入預算"),
+  extra("零食", "計入預算"),
+  extra("利息", "總預算加100，總預算加100", "收入"),
+  extra("繳信用卡費", "總預算加金額"),
+  extra("貸款本金", "計入預算"),
+  extra("貸款利息", ""),
+  extra("代墊", "總預算減10"),
+);
+const revised = metrics(dashboard(), "2032-01-20");
+assert.equal(revised.total.amount, stats.total.amount + 90);
+assert.equal(revised.current.spent, stats.current.spent + 4 * 86);
+assert.equal(revised.current.income, stats.current.income + 86);
+assert.equal(revised.total.used, stats.total.used + 172);
+assert.equal(
+  calcBudget({ amount: 300 }, revised.current.rows, "餐飲").amount,
+  300,
+);
+ledger.values.splice(-7);
+assert.equal(
+  metrics(dashboard(), "2032-01-20").total.amount,
+  stats.total.amount,
+);
+console.log(
+  "Legacy notes, allowance, duplicate marker, exclusions and pending items OK",
+);
+
+const register = (action, data) => {
+  const q = record(data, action);
+  const first = call(q);
+  assert.equal(first.revision, 1, action + " " + first.error);
+  assert.deepEqual(call(q), first);
+  return q.rule.id;
+};
+const names = [
+  "生活帳戶",
+  "旅遊帳戶",
+  "零用現金",
+  "行動錢包",
+  "海洋卡",
+  "森林卡",
+];
+const balances = [4200, 17200, 2810, 1230, -7100, -650];
+for (const [i, n] of names.entries())
+  if (i !== 1) accounts.values.push([n, 0, 0, 0, 0, balances[i], ""]);
+const unchanged = structuredClone(accounts.values);
+for (const a of Object.keys(api.portfolioTables_())) {
+  const q = record({}, a);
+  assert.equal(call({ ...q, key: key() }).error, "unauthorized");
+  user = "";
+  assert.equal(call(q).error, "unauthorized");
+  user = props.FINANCE_USER;
+  props.FINANCE_ACTIONS = "month,dashboard";
+  assert.equal(call(q).error, "unauthorized");
+  delete props.FINANCE_ACTIONS;
+  assert.equal(call(q).error, "invalid");
+}
+for (const [i, name] of names.entries()) {
+  register("saveAccount", {
+    name,
+    kind: ["銀行存款", "銀行存款", "現金", "電子支付", "信用卡", "信用卡"][i],
+    rank: (i + 1) * 10,
+    hidden: false,
+    liquid: i < 4 && i !== 1,
+  });
+}
+const cdata = {
+  name: names[4],
+  close: 6,
+  due: 23,
+  limit: 82000,
+  debit: names[0],
+};
+assert.equal(call(record({ ...cdata, due: 32 }, "saveCard")).error, "invalid");
+assert.equal(
+  call(record({ ...cdata, debit: names[2] }, "saveCard")).error,
+  "invalid",
+);
+const card = register("saveCard", cdata);
+assert.equal(call(record(cdata, "saveCard")).error, "conflict");
+const second = register("saveCard", {
+  ...cdata,
+  name: names[5],
+  limit: 50000,
+  close: 12,
+  due: 28,
+  debit: names[1],
+});
+const bill = {
+  card,
+  month: query.month,
+  billed: 8700,
+  paid: 3000,
+  unbilled: 1400,
+  dueDate: "2032-01-23",
+  status: "待扣款",
+};
+register("saveBill", bill);
+assert.equal(call(record(bill, "saveBill")).error, "conflict");
+assert.equal(
+  call(record({ ...bill, paid: 9500 }, "saveBill")).error,
+  "invalid",
+);
+assert.equal(
+  call(record({ ...bill, status: "已扣款" }, "saveBill")).error,
+  "invalid",
+);
+register("saveBill", {
+  ...bill,
+  card: second,
+  billed: 6100,
+  paid: 6100,
+  unbilled: 650,
+  status: "已扣款",
+  dueDate: "2032-01-28",
+});
+const past = record(
+  {
+    ...bill,
+    month: "2031-12",
+    dueDate: "2031-12-23",
+    paid: 8700,
+    status: "已扣款",
+  },
+  "saveBill",
+);
+assert.equal(call({ ...past, month: "2031-12" }).revision, 1);
+const ldata = {
+  name: "通勤車貸",
+  kind: "車貸",
+  original: 420000,
+  opening: 252000,
+  asOf: "2031-07-15",
+  terms: 36,
+  method: "本息平均",
+  monthly: 7300,
+  rate: 2.4,
+};
+const loan = register("saveLoan", ldata);
+assert.equal(
+  call(record({ ...ldata, opening: 520000 }, "saveLoan")).error,
+  "invalid",
+);
+const payment = {
+  loan,
+  date: "2031-08-15",
+  principal: 6796,
+  interest: 504,
+  early: false,
+};
+for (let i = 0; i < 6; i++) {
+  register("savePayment", {
+    ...payment,
+    date: new Date(Date.UTC(2031, 7 + i, 15)).toISOString().slice(0, 10),
+    principal: 6796 + i * 14,
+    interest: 504 - i * 14,
+  });
+}
+register("savePayment", {
+  ...payment,
+  early: true,
+  date: "2031-11-26",
+  principal: 20000,
+  interest: 0,
+});
+assert.equal(
+  call(record({ ...payment, principal: 252000 }, "savePayment")).error,
+  "conflict",
+);
+assert.equal(
+  call(record({ ...payment, date: "2031-02-30" }, "savePayment")).error,
+  "invalid",
+);
+assert.equal(
+  call(record({ ...payment, loan: "l" + key() }, "savePayment")).error,
+  "invalid",
+);
+const p3 = dashboard().portfolio;
+assert.equal(p3.history.length, 13);
+assert.equal(p3.history.at(-1).debt, 55200);
+const [mod] = await build({
+  configFile: false,
+  logLevel: "silent",
+  build: {
+    lib: { entry: "src/finance/portfolio.ts", formats: ["es"] },
+    write: false,
+  },
+});
+const { amortization, dueDate, dueInfo, cardReminders } = await import(
+  "data:text/javascript;base64," +
+    Buffer.from(mod.output[0].code).toString("base64")
+);
+assert.equal(dueDate({ due: 31, close: 12 }, "2032-02"), "2032-02-29");
+assert.equal(dueDate({ due: 2, close: 28 }, "2031-12"), "2032-01-02");
+assert.equal(dueInfo(bill, 4200, "2032-01-20").warning, true);
+assert.equal(dueInfo(bill, 5700, "2032-01-24").label, "逾期 1 天");
+assert.equal(dueInfo(bill, 5800, "2032-01-23").label, "今天到期");
+assert.equal(cardReminders(p3, dashboard().accounts, "2032-01-20").length, 1);
+assert(
+  cardReminders(p3, dashboard().accounts, "2032-02-01")[0].includes("逾期"),
+);
+assert.equal(cardReminders(p3, dashboard().accounts, "2031-12-20").length, 0);
+const balance = amortization(p3.saveLoan[0], p3.savePayment);
+assert.equal(balance.remaining, 191014);
+assert.equal(balance.interest, 382);
+assert.equal(balance.principal, 6918);
+assert.equal(balance.terms, 27);
+assert.equal(balance.maturity, "2034-04-15");
+assert.equal(
+  amortization({ ...ldata, rate: 0, method: "本金平均" }, []).principal,
+  7000,
+);
+assert.equal(amortization({ ...ldata, monthly: 20 }, []).terms, null);
+assert.equal(amortization({ ...ldata, opening: 0 }, []).terms, 0);
+const inputSheet = sheets.get("月底資產來源");
+assert.throws(() => api.captureMonthEnd(), /unauthorized/);
+props.FINANCE_SNAPSHOT_ENABLED = "yes";
+user = "";
+assert.throws(() => api.captureMonthEnd(), /unauthorized/);
+user = props.FINANCE_USER;
+assert.equal(api.captureMonthEnd(), "非月底");
+serverNow = "2032-01-31T15:05:00Z";
+const saved = assets.values.pop();
+assert.throws(() => api.captureMonthEnd(), /missing/);
+inputSheet.values.push(["2032-01", "", false, false]);
+assert.throws(() => api.captureMonthEnd(), /missing/);
+inputSheet.values[1][1] = 93000;
+const prefRows = sheets.get("帳戶設定").values;
+const lost = prefRows.pop();
+assert.throws(() => api.captureMonthEnd(), /missing/);
+prefRows.push(lost);
+const bs = sheets.get("信用卡帳單").values;
+const removed = bs.splice(2, 1);
+assert.throws(() => api.captureMonthEnd(), /missing/);
+bs.splice(2, 0, ...removed);
+assert.equal(api.captureMonthEnd(), "已新增");
+assert.equal(api.captureMonthEnd(), "已保存");
+assert.deepEqual(Array.from(assets.values.pop()), [
+  "2032-01",
+  25440,
+  93000,
+  7750,
+  191014,
+  8240,
+]);
+assets.values.push(saved);
+serverNow = "2032-01-20T06:00:00Z";
+delete props.FINANCE_SNAPSHOT_ENABLED;
+assert.deepEqual(unchanged, accounts.values);
+assert.equal(
+  call({ ...query, action: "captureMonthEnd" }).error,
+  "unauthorized",
+);
+const loansTable = sheets.get("貸款管理");
+loansTable.values[0].push("錯誤欄位");
+assert.equal(dashboard().portfolio.saveLoan, null);
+assert.equal(dashboard().portfolio.saveCard.length, 2);
+assert.equal(
+  api.initializePortfolio().find((a) => a.name === "貸款管理").status,
+  "停止",
+);
+loansTable.values[0].pop();
+console.log(
+  "Accounts, card dues, loan principal/interest, snapshots, isolation and replay OK",
+);
+
 if (!process.env.FINANCE_BROWSER) process.exit(0);
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || "/usr/bin/chromium",
@@ -475,11 +793,11 @@ try {
   await empty.goto("http://localhost:3000/adam_os/");
   await empty.getByRole("link", { name: "財務中心" }).click();
   await empty.waitForURL("**/#/finance");
-  for (const suffix of ["/budget", "/analysis", ""]) {
+  for (const suffix of ["/accounts", "/budget", "/analysis", ""]) {
     await empty.goto("http://localhost:3000/adam_os/#/finance" + suffix);
     await empty.reload();
     await empty.getByText("尚未設定連線").waitFor({ timeout: 5000 });
-    assert.equal(await empty.locator("nav button:disabled").count(), 3);
+    assert.equal(await empty.locator("nav button:disabled").count(), 2);
   }
   await empty.reload();
   await empty.getByText("尚未設定連線").waitFor({ timeout: 5000 });
@@ -566,6 +884,176 @@ try {
           path:
             "shots/phase2-" + tab + "-" + width + "-" + colorScheme + ".png",
         });
+      }
+      await nav("帳戶");
+      const portfolioTab = async (name) =>
+        p
+          .getByRole("group", { name: "帳戶管理" })
+          .getByRole("button", { name, exact: true })
+          .click();
+      for (const tab of ["帳戶", "信用卡", "貸款", "資產歷史"]) {
+        await portfolioTab(tab);
+        if (tab === "帳戶") await see("NT$ 8,240");
+        if (tab === "信用卡") await see("剩 3 天 · 扣款帳戶餘額不足");
+        if (tab === "貸款") await see("NT$ 191,014");
+        if (tab === "資產歷史") await see("每月快照");
+        await p.keyboard.press("Tab");
+        assert(
+          await p.evaluate(() => !!document.querySelector(":focus-visible")),
+        );
+        await p.evaluate(() => {
+          document.activeElement?.blur();
+          window.scrollTo(0, 0);
+        });
+        assert(
+          await p.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+          width + " " + tab,
+        );
+        if (width === 390) {
+          await p.screenshot({
+            path:
+              "shots/viewport-" +
+              tab +
+              "-" +
+              width +
+              "-" +
+              colorScheme +
+              ".png",
+          });
+          const full = await p.evaluate(
+            () => document.documentElement.scrollHeight,
+          );
+          await p.setViewportSize({ width, height: full });
+          await p.screenshot({
+            path:
+              "shots/phase3-" + tab + "-" + width + "-" + colorScheme + ".png",
+          });
+          await p.setViewportSize({ width, height });
+        } else
+          await p.screenshot({
+            path:
+              "shots/phase3-" + tab + "-" + width + "-" + colorScheme + ".png",
+          });
+        await p.getByLabel("隱藏金額").click();
+        assert(!(await p.locator("main").innerText()).includes("NT$"));
+        await p.getByLabel("顯示金額").click();
+      }
+      await p.getByLabel("趨勢期間").selectOption("6");
+      await see("6 筆");
+      await p.getByLabel("趨勢期間").selectOption("0");
+      await see("13 筆");
+      await p.locator(".pf").getByText("負債", { exact: true }).first().click();
+      await see("NT$ 55,200");
+      await portfolioTab("帳戶");
+      await p.locator(".pfRow").first().click();
+      await p.getByRole("dialog").getByText("燈具").first().waitFor();
+      await p.keyboard.press("Escape");
+      if (width === 390 && colorScheme === "dark") {
+        const button = (name) =>
+          p
+            .locator(".pf")
+            .getByRole("button", { name, exact: true })
+            .first()
+            .click();
+        const field = (n) => p.locator('[name="' + n + '"]');
+        const save = async () => {
+          assert.equal(await p.locator("input[type=password]").count(), 0);
+          await p.getByText("確認儲存").click();
+          await see("已連線");
+          await p.locator(".pf").waitFor();
+        };
+        await button("管理");
+        await p.locator(".pfRow").nth(2).click();
+        await field("rank").fill("1");
+        await field("hidden").check();
+        await save();
+        assert.equal(await p.locator(".pfRow").count(), 5);
+        await see("NT$ 8,240");
+        await button("管理");
+        await p.locator(".pfRow").first().click();
+        assert(await field("hidden").isChecked());
+        await field("hidden").uncheck();
+        await field("rank").fill("30");
+        await save();
+        await portfolioTab("信用卡");
+        await p
+          .getByText(/歷史帳單/)
+          .first()
+          .click();
+        await see("2031-12 · 已扣款");
+        await button("設定海洋卡");
+        await field("limit").fill("83000");
+        await save();
+        await see("信用額度 NT$ 83,000");
+        await button("編輯帳單");
+        await field("paid").fill("9800");
+        await p.getByText("確認儲存").click();
+        await p.getByRole("alert").waitFor();
+        await field("paid").fill("3100");
+        await save();
+        await see("NT$ 5,600");
+        await button("編輯帳單");
+        await field("paid").fill("3000");
+        await save();
+        await portfolioTab("貸款");
+        await button("登錄還款");
+        await field("principal").fill("1000");
+        await field("interest").fill("0");
+        await field("early").check();
+        p.once("dialog", (d) => d.dismiss());
+        await p.getByText("確認儲存").click();
+        assert.equal(dashboard().portfolio.savePayment.length, 7);
+        p.once("dialog", (d) => d.accept());
+        await save();
+        await see("NT$ 190,014");
+        await p.getByText(/還款紀錄 ·/).click();
+        await p
+          .getByText(/2032-01-20 · 提前還款/)
+          .first()
+          .waitFor();
+        // Restore only the ephemeral sheet fixture before testing the next viewport.
+        sheets.get("還款紀錄").values.pop();
+        await button("新增貸款");
+        await field("name").fill("練習房貸");
+        await field("kind").selectOption("房貸");
+        await field("method").selectOption("本金平均");
+        for (const [name, value] of Object.entries({
+          original: "600000",
+          opening: "480000",
+          terms: "60",
+          rate: "2.15",
+          monthly: "8860",
+        }))
+          await field(name).fill(value);
+        await save();
+        await see("練習房貸");
+        await see("NT$ 480,000");
+        sheets.get("貸款管理").values.pop();
+        const cardRows = sheets.get("信用卡管理").values;
+        const before = cardRows.splice(2, 1);
+        await p.getByText("更新", { exact: true }).click();
+        await see("已連線");
+        await portfolioTab("信用卡");
+        await button("新增卡片");
+        await field("name").selectOption("森林卡");
+        await field("close").fill("18");
+        await field("due").fill("3");
+        await field("limit").fill("60000");
+        await save();
+        await see("信用額度 NT$ 60,000");
+        await button("新增帳單");
+        assert.equal(await field("dueDate").inputValue(), "2032-02-03");
+        await field("billed").fill("135");
+        await field("paid").fill("10");
+        await field("unbilled").fill("50");
+        await save();
+        await see("NT$ 125");
+        sheets.get("信用卡帳單").values.pop();
+        cardRows.pop();
+        cardRows.splice(2, 0, ...before);
+        assert.deepEqual(unchanged, accounts.values);
       }
       await nav("總覽");
       await p.screenshot({

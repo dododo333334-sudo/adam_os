@@ -42,10 +42,14 @@ export function budget(
     !rows.length || subset.some((r) => r.impact === null)
       ? null
       : subset.reduce((s, r) => s + r.impact!, 0);
-  const amount = cap?.amount ?? null;
+  const delta = category
+    ? 0
+    : rows.reduce((total, r) => total + (r.budgetDelta ?? 0), 0);
+  const amount = cap?.amount == null ? null : cap.amount + delta;
   const left = used === null || amount === null ? null : amount - used;
   return {
     used,
+    delta,
     amount,
     left,
     rate: used !== null && amount !== null && amount > 0 ? used / amount : null,

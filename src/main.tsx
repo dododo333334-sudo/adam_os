@@ -61,6 +61,7 @@ const routes = [
   "#/finance",
   "#/finance/analysis",
   "#/finance/budget",
+  "#/finance/accounts",
 ];
 const currentPage = () => Math.max(0, routes.indexOf(location.hash));
 const pages = ["首頁", "全部工具", "搜尋", "設定"];
@@ -380,7 +381,7 @@ function App() {
               return (
                 <Button
                   key={a}
-                  disabled={finance && i >= 3}
+                  disabled={finance && i >= 4}
                   aria-current={index === page ? "page" : undefined}
                   className={index === page ? "active" : ""}
                   onClick={() => go(index)}

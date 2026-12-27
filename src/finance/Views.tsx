@@ -19,13 +19,14 @@ import {
 } from "lucide-react";
 import { Button, Sheet } from "../ui";
 
+import { cardReminders } from "./portfolio";
 import type { Dashboard, Entry, Cap, Goal, Fixed, Mutation } from "./client";
 import { budget, colors, group, sum, type Stats } from "./metrics";
 export type Edit =
   | { type: "goal"; goal?: Goal }
   | { type: "cap"; cap?: Cap; category?: string }
   | { type: "fixed"; fixed: Fixed };
-type Props = {
+export type Props = {
   s: Stats;
   d: Dashboard;
   money: (amount?: number | null) => string;
@@ -35,7 +36,7 @@ type Props = {
 };
 const percent = (rate: number | null) =>
   rate === null ? "—" : +(rate * 100).toFixed(1) + "%";
-function Card({
+export function Card({
   title,
   icon,
   action,
@@ -61,7 +62,13 @@ function Card({
     </section>
   );
 }
-function Meter({ rate, color }: { rate: number | null; color?: string }) {
+export function Meter({
+  rate,
+  color,
+}: {
+  rate: number | null;
+  color?: string;
+}) {
   return (
     <div className="fMeter">
       <i
@@ -73,7 +80,7 @@ function Meter({ rate, color }: { rate: number | null; color?: string }) {
     </div>
   );
 }
-function Transactions({
+export function Transactions({
   rows,
   money,
 }: {
@@ -99,6 +106,9 @@ function Transactions({
           <p>
             {r.account} · {r.kind} · 預算影響{" "}
             {r.impact === null ? "待確認" : money(r.impact)}
+            {r.budgetDelta !== undefined && (
+              <> · 總額調整 {money(r.budgetDelta)}</>
+            )}
           </p>
         </details>
       ))}
@@ -343,6 +353,7 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
               <small>基本額 {money(cap.base)}</small>
               <small>每出勤日 {money(cap.daily)}</small>
               <small>本月調整 {money(cap.adjustment)}</small>
+              {t.delta !== 0 && <small>帳本調整 {money(t.delta)}</small>}
             </div>
           )}
         </>
@@ -398,6 +409,13 @@ export function Overview(p: Props) {
             </button>
           }
         >
+          {d.month === s.now &&
+            cardReminders(d.portfolio, d.accounts).map((msg) => (
+              <p className="pfAlert" key={msg}>
+                <Bell />
+                {msg}
+              </p>
+            ))}
           {!c.rows.length ? (
             <p>該月交易資料不足</p>
           ) : (
