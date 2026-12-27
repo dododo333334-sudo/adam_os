@@ -43,6 +43,7 @@ import { Summaries } from "./api";
 import { Sheet, Sort, Button } from "./ui";
 import "./style.css";
 import { Fitness, fitnessTabs, fitnessIcons } from "./Fitness";
+import { Finance } from "./finance/Finance";
 const routes = [
   "",
   "#/tools",
@@ -52,6 +53,7 @@ const routes = [
   "#/fitness/training",
   "#/fitness/body",
   "#/fitness/coach",
+  "#/finance",
 ];
 const currentPage = () => Math.max(0, routes.indexOf(location.hash));
 const pages = ["首頁", "全部工具", "搜尋", "設定"];
@@ -110,7 +112,8 @@ function App() {
     set(next);
   }
   const { tools, groups, favorites } = s;
-  const fitness = page >= 4;
+  const finance = routes[page] === "#/finance";
+  const fitness = page >= 4 && !finance;
   const entry = tools.find((t) => t.id === "t1");
   const fav = favorites.map((id) => tools.find((t) => t.id === id)!);
   function go(i: number, f = "") {
@@ -387,7 +390,7 @@ function App() {
         </div>
       </header>
       <main className="wrap" key={fitness ? "fitness" : page}>
-        {fitness ? (
+        {finance ? <Finance home={() => go(0)} /> : fitness ? (
           <Fitness tab={page - 4} tool={entry} date={date} home={() => go(0)} />
         ) : page === 0 ? (
           <>

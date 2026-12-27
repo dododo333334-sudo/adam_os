@@ -35,3 +35,7 @@ Pages 僅在建置步驟接收 VITE_FITNESS_ENDPOINT 公開網址。前端只向
 只有勾選「記住此裝置」且 fitness 回應驗證通過後，才會以 Web Crypto 產生不可匯出的 AES-GCM 金鑰，使用隨機 12 位元組 IV 加密唯讀金鑰。IndexedDB 的 adam-os.fitness 資料庫將密文、IV 及 CryptoKey 存在 credentials 內，索引和附加驗證資料均使用該次建置的公開端點，避免不同部署沿用。持久化金鑰與密文在相同來源內，同來源程式仍可呼叫解密。無法使用加密或儲存時顯示提示，絕不降級保存明文。入口設定與備份格式不變。
 
 只在進入健身中心時讀取並自動同步，切換健身分頁不重送。網路錯誤可重試。收到 unauthorized 或手動清除時移除該端點的已存金鑰及畫面資料，透過 BroadcastChannel 通知同一瀏覽器的其他健身分頁中斷連線，通知不含任何密鑰或個人資料。瀏覽器不支援 BroadcastChannel 時其他已開啟分頁須自行關閉。
+
+## 財務中心
+
+[finance v1 契約與 Google 實機驗收條件](finance-script/README.md)。只允許獨立財務端點，沒有裝置記憶或匿名存取。
