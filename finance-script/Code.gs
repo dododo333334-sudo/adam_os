@@ -51,7 +51,7 @@ function doPost(e) {
 function handle_(q) {
   const p = PropertiesService.getScriptProperties().getProperties();
   const email = Session.getActiveUser().getEmail();
-  const write = q.action === "saveBudget";
+  const write = ["saveBudget", "saveGoal", "confirmFixed"].includes(q.action);
   const keys = [p.FINANCE_READ_KEY, p.FINANCE_WRITE_KEY];
   require_(
     email &&
@@ -60,7 +60,7 @@ function handle_(q) {
       keys[0] !== keys[1] &&
       (write
         ? p.FINANCE_WRITES === "enabled" && q.key === keys[1]
-        : q.action === "month" && q.key === keys[0]),
+        : ["month", "dashboard"].includes(q.action) && q.key === keys[0]),
     "unauthorized",
   );
   require_(
@@ -73,20 +73,11 @@ function handle_(q) {
   );
   return locked_(() => {
     const ss = SpreadsheetApp.openById(p.FINANCE_SHEET_ID);
+    if (q.action === "saveGoal" || q.action === "confirmFixed")
+      return writeRecord_(ss, q);
+    if (q.action === "dashboard") return dashboard_(ss, q.month);
     const sheet = ss.getSheetByName("預算設定");
-    const rows = read_(sheet, budgetColumns);
-    const rules = rows.map(parseRule_);
-    const ids = new Set(),
-      versions = new Map();
-    for (const r of rules) {
-      const k = JSON.stringify([r.month, r.category]);
-      require_(
-        !ids.has(r.id) && r.revision === (versions.get(k) || 0) + 1,
-        "schema",
-      );
-      ids.add(r.id);
-      versions.set(k, r.revision);
-    }
+    const rules = rules_(sheet);
     if (write) return save_(sheet, rules, q);
     const attendance = read_(ss.getSheetByName("出勤"), ["日期", "出勤"]);
     return {
@@ -152,10 +143,18 @@ function previewFinance() {
     ["出勤", ["日期", "出勤"]],
     ["月統計", null],
     ["預算設定", budgetColumns],
+    ["財務目標", recordColumns],
+    ["固定支出", recordColumns],
+    ["資產歷史", assetColumns],
   ].map(([name, expected]) => {
     const sheet = ss.getSheetByName(name);
     if (!sheet)
-      return { name, status: name === "預算設定" ? "可新增" : "缺表" };
+      return {
+        name,
+        status: ["預算設定", "財務目標", "固定支出"].includes(name)
+          ? "可新增"
+          : "缺表",
+      };
     if (!expected) return { name, status: "人工核對區塊" };
     const header = sheet
       .getRange(1, 1, 1, Math.max(1, sheet.getLastColumn()))
@@ -291,10 +290,357 @@ function calculate_(attendance, rules, month) {
 
 // Pure contract for later transaction mapping. Never mutates actual cash flow.
 function impact_(limits, transaction) {
-  const {category,expense,override,ambiguous}=transaction
-  const amount=override ?? (ambiguous?null:expense)
-  const cap=limits.find(item=>item.category===category && category)
-  return {actual:expense,total:amount,category:cap?amount:null,
-    usage:cap&&cap.amount>0&&amount!==null?amount/cap.amount:null,
-    pending:amount===null}
+  const { category, expense, override, ambiguous } = transaction;
+  const amount = override ?? (ambiguous ? null : expense);
+  const cap = limits.find((item) => item.category === category && category);
+  return {
+    actual: expense,
+    total: amount,
+    category: cap ? amount : null,
+    usage:
+      cap && cap.amount > 0 && amount !== null ? amount / cap.amount : null,
+    pending: amount === null,
+  };
+}
+
+function rules_(sheet) {
+  const rows = read_(sheet, budgetColumns);
+  const rules = rows.map(parseRule_);
+  const ids = new Set(),
+    versions = new Map();
+  for (const r of rules) {
+    const k = JSON.stringify([r.month, r.category]);
+    require_(
+      !ids.has(r.id) && r.revision === (versions.get(k) || 0) + 1,
+      "schema",
+    );
+    ids.add(r.id);
+    versions.set(k, r.revision);
+  }
+  return rules;
+}
+const recordColumns = ["請求 ID", "資料 ID", "修訂版", "內容 JSON", "更新時間"];
+const assetColumns = [
+  "月份",
+  "現金與存款",
+  "投資總額",
+  "信用卡未繳",
+  "貸款本金",
+  "可動用資金",
+];
+function initializePlanning() {
+  return locked_(() => {
+    const ss = SpreadsheetApp.openById(
+      PropertiesService.getScriptProperties().getProperty("FINANCE_SHEET_ID"),
+    );
+    return previewFinance()
+      .filter((x) => ["財務目標", "固定支出"].includes(x.name))
+      .map((x) => {
+        if (x.status !== "可新增") return x;
+        ss.insertSheet(x.name)
+          .getRange(1, 1, 1, recordColumns.length)
+          .setValues([recordColumns]);
+        return { name: x.name, status: "已新增" };
+      });
+  });
+}
+function id_(v) {
+  return typeof v === "string" && /^[a-zA-Z][\w-]{15,79}$/.test(v);
+}
+function text_(v) {
+  return (
+    typeof v === "string" && v.trim() === v && v.length > 0 && v.length <= 100
+  );
+}
+function cash_(v) {
+  return Number.isSafeInteger(v) && v >= 0 && v <= 1e12;
+}
+function validateRecord_(goal, d) {
+  if (goal) {
+    require_(
+      fields_(d, [
+        "name",
+        "target",
+        "date",
+        "account",
+        "saved",
+        "paid",
+        "archived",
+      ]) &&
+        text_(d.name) &&
+        cash_(d.target) &&
+        d.target > 0 &&
+        cash_(d.saved) &&
+        cash_(d.paid) &&
+        typeof d.archived === "boolean" &&
+        (d.account === "" || (text_(d.account) && d.saved === 0)),
+    );
+    require_(
+      typeof d.date === "string" &&
+        (d.date === "" ||
+          (/^\d{4}-\d\d-\d\d$/.test(d.date) &&
+            Number.isFinite(Date.parse(d.date)) &&
+            new Date(d.date).toISOString().slice(0, 10) === d.date)),
+    );
+  } else
+    require_(
+      fields_(d, ["category", "item", "amount"]) &&
+        text_(d.category) &&
+        text_(d.item) &&
+        cash_(d.amount) &&
+        d.amount > 0,
+    );
+}
+function records_(ss, goal) {
+  const sheet = ss.getSheetByName(goal ? "財務目標" : "固定支出");
+  const current = new Map(),
+    requests = new Map();
+  for (const [request, id, revision, body] of read_(sheet, recordColumns)) {
+    require_(
+      id_(request) &&
+        id_(id) &&
+        !requests.has(request) &&
+        revision === (current.get(id)?.revision || 0) + 1,
+      "schema",
+    );
+    const data = JSON.parse(body);
+    validateRecord_(goal, data);
+    current.set(id, { id, revision, ...data });
+    requests.set(request, { id, revision, body });
+  }
+  return { sheet, items: Array.from(current.values()), requests };
+}
+function accounts_(ss) {
+  const sheet = ss.getSheetByName("帳戶");
+  require_(sheet, "missing");
+  const title = sheet.getRange(1, 1, 1, 7).getValues()[0][4];
+  require_(typeof title === "string" && title.startsWith("起始餘額"), "schema");
+  const seen = new Set();
+  return read_(sheet, [
+    "帳戶",
+    "收入",
+    "支出",
+    "淨額",
+    title,
+    "目前餘額",
+    "備註",
+  ]).map((row) => {
+    const name = row[0],
+      balance = row[5];
+    require_(
+      text_(name) && !seen.has(name) && Number.isSafeInteger(balance),
+      "schema",
+    );
+    seen.add(name);
+    return { name, balance };
+  });
+}
+function writeRecord_(ss, q) {
+  const x = q.rule,
+    goal = q.action === "saveGoal";
+  require_(
+    fields_(x, ["id", "request", "expected", "data"]) &&
+      id_(x.id) &&
+      id_(x.request) &&
+      Number.isSafeInteger(x.expected) &&
+      x.expected >= 0,
+  );
+  validateRecord_(goal, x.data);
+  const { sheet, items, requests } = records_(ss, goal);
+  const body = JSON.stringify(x.data),
+    revision = x.expected + 1;
+  const prior = requests.get(x.request);
+  if (prior)
+    require_(
+      prior.body === body && prior.id === x.id && prior.revision === revision,
+      "conflict",
+    );
+  else {
+    const old = items.find((r) => r.id === x.id);
+    require_((old?.revision || 0) === x.expected, "conflict");
+    if (goal) {
+      require_(!old?.archived && (!x.data.archived || old), "conflict");
+      if (x.data.account && !x.data.archived) {
+        require_(accounts_(ss).some((a) => a.name === x.data.account));
+        require_(
+          !items.some(
+            (r) => !r.archived && r.id !== x.id && r.account === x.data.account,
+          ),
+          "conflict",
+        );
+      }
+    } else
+      require_(
+        !old &&
+          !items.some(
+            (r) => r.item === x.data.item && r.category === x.data.category,
+          ),
+        "conflict",
+      );
+    sheet.appendRow([x.request, x.id, revision, body, new Date()]);
+  }
+  return { version: 2, month: q.month, id: x.id, revision };
+}
+function transactions_(ss, start, end) {
+  const rows = read_(ss.getSheetByName("明細"), [
+    "日期",
+    "帳戶",
+    "收支",
+    "分類",
+    "項目",
+    "金額",
+    "備註",
+    "家庭",
+    "誰付的",
+  ]);
+  const result = [];
+  for (const [date, account, type, category, item, amount, note] of rows) {
+    require_(date instanceof Date && Number.isFinite(date.getTime()), "schema");
+    const day = Utilities.formatDate(date, zone, "yyyy-MM-dd");
+    if (day.slice(0, 7) < start || day.slice(0, 7) > end) continue;
+    require_(
+      text_(account) &&
+        text_(category) &&
+        text_(item) &&
+        cash_(amount) &&
+        typeof note === "string",
+      "schema",
+    );
+    const internal = [type, category, item].some((t) =>
+      /^(轉帳|轉入|轉出|信用卡繳款|繳卡費|卡費繳款|貸款本金|償還本金|還貸本金)$/.test(
+        t,
+      ),
+    );
+    const kind = internal ? "內部移轉" : type;
+    require_(["收入", "支出", "內部移轉"].includes(kind), "schema");
+    const tag = note.trim().match(/^預算影響[:：](-?\d+)$/);
+    const override = tag
+      ? Number(tag[1])
+      : note.trim() === "不列入預算"
+        ? 0
+        : null;
+    require_(override === null || cash_(Math.abs(override)), "schema");
+    const impact = internal
+      ? 0
+      : impact_([], {
+          expense: kind === "支出" ? amount : 0,
+          override,
+          ambiguous: !!note.trim(),
+        }).total;
+    result.push({
+      day,
+      account,
+      kind,
+      category,
+      item,
+      amount,
+      impact,
+      time: date.getTime(),
+    });
+  }
+  return result.sort((a, b) => b.time - a.time);
+}
+function assets_(ss, start, end) {
+  const seen = new Set();
+  return read_(ss.getSheetByName("資產歷史"), assetColumns)
+    .map(([month, cash, invest, card, loan, available]) => {
+      require_(
+        typeof month === "string" &&
+          monthPattern.test(month) &&
+          !seen.has(month),
+        "schema",
+      );
+      seen.add(month);
+      return {
+        month,
+        net: [cash, invest, card, loan].every(cash_)
+          ? cash + invest - card - loan
+          : null,
+        available: cash_(available) ? available : null,
+      };
+    })
+    .filter((r) => r.month > start && r.month <= end);
+}
+function dashboard_(ss, month) {
+  const issues = [];
+  function source(name, fn) {
+    try {
+      return fn();
+    } catch (e) {
+      issues.push(
+        name +
+          (e.message === "missing"
+            ? "未連線"
+            : e.message === "marker"
+              ? "標記不明"
+              : "格式不合"),
+      );
+      return null;
+    }
+  }
+  const start =
+    String(Number(month.slice(0, 4)) - 1).padStart(4, "0") + month.slice(4);
+  const rules = source("預算設定", () => rules_(ss.getSheetByName("預算設定")));
+  const attendance = source("出勤", () =>
+    read_(ss.getSheetByName("出勤"), ["日期", "出勤"]),
+  );
+  const months = [];
+  const [year, m] = month.split("-").map(Number);
+  // Index attendance once, preserving absence versus explicitly marked days off.
+  const byMonth =
+    attendance &&
+    source("出勤", () => {
+      const map = new Map();
+      for (const row of attendance) {
+        require_(
+          row[0] instanceof Date && Number.isFinite(row[0].getTime()),
+          "schema",
+        );
+        const key = Utilities.formatDate(row[0], zone, "yyyy-MM-dd").slice(
+          0,
+          7,
+        );
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push(row);
+      }
+      return map;
+    });
+  for (let i = 0; i < 12; i++) {
+    const key = new Date(Date.UTC(year, m - 1 - i, 1))
+      .toISOString()
+      .slice(0, 7);
+    const snapshot =
+      byMonth &&
+      source("出勤 " + key, () =>
+        calculate_(byMonth.get(key) || [], rules || [], key),
+      );
+    const latest = new Map();
+    for (const r of rules || []) {
+      const old = latest.get(r.category);
+      if (r.month <= key && (!old || r.month >= old.month))
+        latest.set(r.category, r);
+    }
+    const limits = Array.from(latest.values(), (r) => ({
+      category: r.category,
+      base: r.base,
+      daily: r.daily,
+      adjustment: r.month === key ? r.adjustment : 0,
+      revision: r.month === key ? r.revision : 0,
+      amount:
+        snapshot?.limits.find((l) => l.category === r.category)?.amount ?? null,
+    }));
+    months.push({ month: key, days: snapshot?.days ?? null, limits });
+  }
+  return {
+    version: 2,
+    timeZone: zone,
+    month,
+    months,
+    transactions: source("明細", () => transactions_(ss, start, month)),
+    assets: source("資產歷史", () => assets_(ss, start, month)),
+    accounts: source("帳戶", () => accounts_(ss)),
+    goals: source("財務目標", () => records_(ss, true).items),
+    fixed: source("固定支出", () => records_(ss, false).items),
+    issues,
+  };
 }

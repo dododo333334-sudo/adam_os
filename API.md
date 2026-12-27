@@ -38,4 +38,4 @@ Pages 僅在建置步驟接收 VITE_FITNESS_ENDPOINT 公開網址。前端只向
 
 ## 財務中心
 
-[finance v1 契約與 Google 實機驗收條件](finance-script/README.md)。只允許獨立財務端點，沒有裝置記憶或匿名存取。
+[finance v1/v2 契約與 Google 實機驗收條件](finance-script/README.md)。只允許獨立財務端點，沒有裝置記憶或匿名存取。

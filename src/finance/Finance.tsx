@@ -1,20 +1,49 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Link2, RefreshCw, Wallet, Unplug } from "lucide-react";
+import { useEffect, useRef, useState, useMemo } from "react";
+import {
+  ArrowLeft,
+  Link2,
+  RefreshCw,
+  Eye,
+  EyeOff,
+  Unplug,
+  Wallet,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import { Button, Sheet } from "../ui";
-import { configured, loadMonth, message, type Snapshot } from "./client";
-function today() {
-  const date = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Asia/Taipei",
-  }).format(new Date());
-  return date.slice(0, 7);
-}
-export function Finance({ home }: { home: () => void }) {
-  const [month, select] = useState(today);
-  const [dialog, open] = useState(false);
+import {
+  configured,
+  fetchDashboard,
+  commit,
+  message,
+  type Dashboard,
+  type Mutation,
+} from "./client";
+import { metrics, monthAt } from "./metrics";
+import { Overview, Analysis, Planning, type Edit, Editor } from "./Views";
+import "./finance.css";
+
+export function Finance({
+  home,
+  tab,
+  go,
+}: {
+  home: () => void;
+  tab: number;
+  go: (i: number) => void;
+}) {
+  const [month, select] = useState(() =>
+    new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" })
+      .format(new Date())
+      .slice(0, 7),
+  );
+  const [dialog, open] = useState(false),
+    [edit, setEdit] = useState<Edit>(),
+    [hidden, mask] = useState(false);
   const [status, set] = useState(configured ? "尚未連線" : "尚未設定連線");
-  const [data, show] = useState<Snapshot | null>(null);
-  const active = useRef<AbortController | null>(null);
-  const token = useRef("");
+  const [data, show] = useState<Dashboard | null>(null);
+  const active = useRef<AbortController | null>(null),
+    token = useRef("");
   function cancel() {
     active.current?.abort();
     active.current = null;
@@ -24,6 +53,7 @@ export function Finance({ home }: { home: () => void }) {
     cancel();
     show(null);
     open(false);
+    setEdit(undefined);
     set("尚未連線");
   }
   useEffect(() => {
@@ -33,10 +63,20 @@ export function Finance({ home }: { home: () => void }) {
       cancel();
     };
   }, []);
-  async function load(value: string, key: string) {
+  useEffect(() => {
+    setEdit(undefined);
+    open(false);
+  }, [tab]);
+  async function load(
+    value: string,
+    key: string,
+    mutation?: Mutation,
+    writeKey?: string,
+  ) {
     cancel();
     show(null);
     open(false);
+    setEdit(undefined);
     if (!key || !/^\d{4}-\d\d$/.test(value)) {
       set("尚未連線");
       return;
@@ -44,23 +84,53 @@ export function Finance({ home }: { home: () => void }) {
     const request = new AbortController();
     active.current = request;
     token.current = key;
-    set("載入中…");
+    set(mutation ? "儲存中…" : "載入中…");
     try {
-      const reply = await loadMonth(value, key, request.signal);
+      if (mutation && writeKey)
+        await commit(value, mutation, writeKey, request.signal);
       if (active.current !== request) return;
-      show(reply.data);
-      set(reply.data ? "已連線" : "該月無資料");
+      set("載入中…");
+      const reply = await fetchDashboard(value, key, request.signal);
+      if (active.current !== request) return;
+      show(reply);
+      set(
+        reply.months[0].days !== null ||
+          reply.transactions?.some((t) => t.day.startsWith(value)) ||
+          reply.assets?.some((t) => t.month === value)
+          ? "已連線"
+          : "該月無資料",
+      );
     } catch (error) {
       if (active.current !== request) return;
       cancel();
       set(message(error));
     }
   }
-  const busy = status === "載入中…";
-  const connected = !!token.current;
-  const total = data?.limits.find((l) => l.category === "");
+  function change(v: string) {
+    select(v);
+    if (configured) void load(v, token.current);
+  }
+  const busy = status.endsWith("…"),
+    connected = !!token.current;
+  const stats = useMemo(() => data && metrics(data), [data]);
+  const props =
+    data && stats
+      ? {
+          d: data,
+          s: stats,
+          hidden,
+          money: (n: number | null | undefined) =>
+            n == null
+              ? "資料不足"
+              : hidden
+                ? "••••"
+                : "NT$ " + Math.round(n).toLocaleString("zh-TW"),
+          edit: setEdit,
+          go,
+        }
+      : null;
   return (
-    <div className="fit finance" style={{ maxWidth: 680 }}>
+    <div className="finance">
       <div className="bar fitTop">
         <button onClick={home}>
           <ArrowLeft />
@@ -88,65 +158,81 @@ export function Finance({ home }: { home: () => void }) {
           </button>
         )}
       </div>
-      <h1>財務中心</h1>
-      <section className="panel p-5">
-        <div className="bar flex-wrap">
-          <h2 className="flex items-center gap-2">
-            <Wallet color="var(--accent)" />
-            每月預算
-          </h2>
-          <label className="flex items-center gap-3">
-            月份
+      <div className="bar finHeading">
+        <h1>財務中心</h1>
+        <button
+          aria-label={hidden ? "顯示金額" : "隱藏金額"}
+          onClick={() => mask(!hidden)}
+        >
+          {hidden ? <EyeOff /> : <Eye />}
+        </button>
+        <div className="finMonth">
+          <button
+            aria-label="上個月"
+            disabled={!month || month === "1000-01"}
+            onClick={() => change(monthAt(month, -1))}
+          >
+            <ChevronLeft />
+          </button>
+          <label>
+            {month ? month.replace("-", " 年 ") + " 月" : "選擇月份"}
             <input
+              aria-label="月份"
               type="month"
               min="1000-01"
               max="9999-12"
               value={month}
-              onChange={(e) => {
-                const v = e.target.value;
-                select(v);
-                if (configured) void load(v, token.current);
-              }}
+              onChange={(e) => change(e.target.value)}
             />
           </label>
+          <button
+            aria-label="下個月"
+            disabled={!month || month === "9999-12"}
+            onClick={() => change(monthAt(month, 1))}
+          >
+            <ChevronRight />
+          </button>
         </div>
-        {data ? (
-          <dl>
-            {[
-              { category: "本月出勤", value: data.days + " 天" },
-              {
-                category: "總預算",
-                value: total ? money(total.amount) : "未設定",
-              },
-              ...data.limits
-                .filter((x) => x.category)
-                .map((x) => ({
-                  category: x.category + " 額度",
-                  value: money(x.amount),
-                })),
-            ].map(({ category, value }) => (
-              <div
-                key={category}
-                className="bar py-4 border-t border-[var(--line)]"
-              >
-                <dt>{category}</dt>
-                <dd className="font-semibold">{value}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
+      </div>
+      {props ? (
+        <>
+          {data?.issues.length ? (
+            <details className="finWarning">
+              <summary>部分資料不完整 · {data.issues.length} 個來源</summary>
+              {data.issues.join("、")}
+            </details>
+          ) : null}
+          {tab === 0 ? (
+            <Overview {...props} />
+          ) : tab === 1 ? (
+            <Analysis {...props} />
+          ) : (
+            <Planning {...props} />
+          )}
+          {edit && !hidden && (
+            <Editor
+              edit={edit}
+              d={props.d}
+              close={() => setEdit(undefined)}
+              submit={(m, key) => load(month, token.current, m, key)}
+            />
+          )}
+        </>
+      ) : (
+        <section className="panel p-5">
+          <h2 className="flex items-center gap-2">
+            <Wallet /> {["財務總覽", "消費分析", "預算管理"][tab]}
+          </h2>
           <p>
             {!configured
-              ? "請先設定財務專用服務，再連線查看出勤與預算。"
+              ? "請先設定財務專用服務，再連線查看財務資料。"
               : busy
-                ? "正在核對出勤與預算…"
-                : connected
-                  ? "找不到出勤紀錄，請選擇其他月份。"
-                  : "選擇月份，使用財務讀取金鑰連線。"}
+                ? "正在核對資料…"
+                : "選擇月份，使用財務讀取金鑰連線。"}
           </p>
-        )}
-      </section>
-      <p>僅供本次查詢。離開財務中心或重新整理後，需重新連線。</p>
+        </section>
+      )}
+      <p>資料僅用於本次連線。離開或重新整理後需重新連線。</p>
       {connected && (
         <button className="mx-auto" onClick={clear}>
           <Unplug />
@@ -183,7 +269,4 @@ export function Finance({ home }: { home: () => void }) {
       )}
     </div>
   );
-}
-function money(amount: number) {
-  return "NT$ " + amount.toLocaleString("zh-TW");
 }

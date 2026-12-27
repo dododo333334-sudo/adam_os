@@ -17,6 +17,8 @@ const snapshot = z
   );
 export type Snapshot = z.infer<typeof snapshot>;
 const errors = {
+  invalid: "內容不符規則，請核對欄位。",
+  busy: "其他操作進行中，請稍後重試。",
   unauthorized: "身分或金鑰驗證失敗，請重新連線。",
   schema: "欄位或格式不合，請核對試算表。",
   missing: "缺少必要分頁，請核對試算表。",
@@ -90,7 +92,6 @@ const rule = z.strictObject({
   adjustment: z.int(),
   expected: z.int().nonnegative(),
 });
-// Integration harness only. No write credential in the read page.
 export function saveBudget(
   value: string,
   input: z.infer<typeof rule>,
@@ -106,6 +107,113 @@ export function saveBudget(
       month: z.literal(value),
       id: z.literal(input.id),
       revision: z.literal(input.expected + 1),
+    }),
+    signal,
+  );
+}
+const str = z.string(),
+  num = z.int(),
+  cash = num.nonnegative();
+const goal = z.strictObject({
+  name: str,
+  target: num.positive(),
+  date: str,
+  account: str,
+  saved: cash,
+  paid: cash,
+  archived: z.boolean(),
+});
+const fixed = z.strictObject({ item: str, category: str, amount: cash });
+const meta = { id: str, revision: num.positive() };
+const dashboard = z.strictObject({
+  version: z.literal(2),
+  timeZone: z.literal("Asia/Taipei"),
+  month,
+  issues: z.array(str),
+  months: z
+    .array(
+      z.strictObject({
+        month,
+        days: num.min(0).max(31).nullable(),
+        limits: z.array(
+          limit.extend({
+            base: cash,
+            daily: cash,
+            adjustment: num,
+            amount: num.nullable(),
+          }),
+        ),
+      }),
+    )
+    .length(12),
+  goals: z.array(goal.extend(meta)).nullable(),
+  fixed: z.array(fixed.extend(meta)).nullable(),
+  accounts: z.array(z.strictObject({ name: str, balance: num })).nullable(),
+  assets: z
+    .array(
+      z.strictObject({
+        month,
+        net: num.nullable(),
+        available: cash.nullable(),
+      }),
+    )
+    .nullable(),
+  transactions: z
+    .array(
+      z.strictObject({
+        day: z.iso.date(),
+        kind: z.enum(["收入", "支出", "內部移轉"]),
+        account: str,
+        category: str,
+        item: str,
+        amount: cash,
+        impact: num.nullable(),
+        time: num,
+      }),
+    )
+    .nullable(),
+});
+export type Dashboard = z.infer<typeof dashboard>;
+export type Entry = NonNullable<Dashboard["transactions"]>[number];
+export type Goal = NonNullable<Dashboard["goals"]>[number];
+export type Cap = Dashboard["months"][number]["limits"][number];
+export type Fixed = z.infer<typeof fixed>;
+export type Mutation =
+  | { action: "saveBudget"; rule: z.infer<typeof rule> }
+  | {
+      action: "saveGoal" | "confirmFixed";
+      rule: {
+        id: string;
+        request: string;
+        expected: number;
+        data: z.infer<typeof goal> | Fixed;
+      };
+    };
+export function fetchDashboard(
+  value: string,
+  key: string,
+  signal: AbortSignal,
+) {
+  return post(
+    { action: "dashboard", month: month.parse(value), key },
+    dashboard.refine((d) => d.month === value && d.months[0].month === value),
+    signal,
+  );
+}
+export function commit(
+  value: string,
+  m: Mutation,
+  key: string,
+  signal: AbortSignal,
+) {
+  if (m.action === "saveBudget") return saveBudget(value, m.rule, key, signal);
+  return post(
+    { ...m, month: value, key },
+    z.strictObject({
+      version: z.literal(2),
+      month: z.literal(value),
+      id: z.literal(m.rule.id),
+      revision: z.literal(m.rule.expected + 1),
     }),
     signal,
   );
