@@ -6,6 +6,7 @@ import {
   loanKinds,
   methods,
   statuses,
+  closingDate,
   dueDate,
   localDay,
   type Action,
@@ -159,8 +160,10 @@ export function AccountEditor({
           (body.status === "已扣款" && body.paid !== body.billed)
         )
           return invalid("請核對已繳金額及扣款狀態。");
-        if (String(body.dueDate).slice(0, 7) < d.month)
-          return invalid("繳款期限不可早於帳單月份。");
+        if (String(body.dueDate) <= closingDate(x.card, d.month))
+          return invalid(
+            "繳款期限必須晚於結帳日 " + closingDate(x.card, d.month) + "。",
+          );
         break;
       case "saveLoan":
         if (body.opening > body.original)

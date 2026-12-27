@@ -139,6 +139,13 @@ function validatePortfolio_(action, d) {
       require_(false);
   }
 }
+// Apply the same month-end rule to manual overrides and direct API writes.
+// Do not rewrite old bills when a card schedule changes.
+function closingDate_(month, close) {
+  const [y, m] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return month + "-" + String(Math.min(close, last)).padStart(2, "0");
+}
 function checkPortfolio_(ss, q, items, old) {
   const d = q.rule.data,
     others = items.filter((r) => r !== old);
@@ -172,7 +179,10 @@ function checkPortfolio_(ss, q, items, old) {
     case "saveBill": {
       const card = load("saveCard").find((c) => c.id === d.card);
       require_(
-        card && (card.debit || d.status === "未設定") && q.month === d.month,
+        card &&
+          (card.debit || d.status === "未設定") &&
+          q.month === d.month &&
+          d.dueDate > closingDate_(d.month, card.close),
       );
       require_(
         (!old || (old.card === d.card && old.month === d.month)) &&

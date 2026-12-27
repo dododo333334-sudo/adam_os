@@ -59,7 +59,12 @@ const financeWrites = [
 function ownerProperties_() {
   const p = PropertiesService.getScriptProperties().getProperties();
   const email = Session.getActiveUser().getEmail();
-  require_(email && email === p.FINANCE_USER, "unauthorized");
+  require_(
+    email &&
+      email === p.FINANCE_USER &&
+      email === Session.getEffectiveUser().getEmail(),
+    "unauthorized",
+  );
   return p;
 }
 // Store only a verifier for the owner's random 256-bit credential.

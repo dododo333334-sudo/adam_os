@@ -90,8 +90,19 @@ export function localDay() {
 function inMonth(m: string, n: number) {
   return m + "-" + String(Math.min(n, lengthOf(m))).padStart(2, "0");
 }
-export function dueDate(card: Row<"saveCard">, m: string) {
-  return inMonth(monthAt(m, card.due <= card.close ? 1 : 0), card.due);
+export function closingDate(card: Pick<Row<"saveCard">, "close">, m: string) {
+  return inMonth(m, card.close);
+}
+export function dueDate(
+  card: Pick<Row<"saveCard">, "close" | "due">,
+  m: string,
+) {
+  const candidate = inMonth(m, card.due);
+  // Both dates can collapse onto the same month end. Preserve the nominal
+  // due day when clamping it again in the following month.
+  return candidate > closingDate(card, m)
+    ? candidate
+    : inMonth(monthAt(m, 1), card.due);
 }
 export function dueInfo(
   b: Row<"saveBill">,

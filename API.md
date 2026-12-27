@@ -38,4 +38,6 @@ Pages 僅在建置步驟接收 VITE_FITNESS_ENDPOINT 公開網址。前端只向
 
 ## 財務中心
 
+請先核對 [Google 實際連線驗收門檻](finance-script/GOOGLE-ACCEPTANCE.md)。目前只通過隔離測試，尚未驗證 Google 跨站登入與 ContentService 轉址。
+
 [finance v1/v2 契約與 Google 實機驗收條件](finance-script/README.md)。獨立財務端點每次核對 Google 帳號、同一把財務金鑰及允許的操作。month、dashboard 用於查詢，saveBudget、saveGoal、confirmFixed 只追加專用資料的版本。dashboard 新增可選的 portfolio 與明細的 budgetDelta。saveAccount、saveCard、saveBill、saveLoan、savePayment 沿用單一金鑰與版本檢查。[欄位、預算備註與月底快照](finance-script/PORTFOLIO.md)。原始帳本唯讀。詳見[授權、計時與裝置驗證](finance-script/SECURITY.md)。

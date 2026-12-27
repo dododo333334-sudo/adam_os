@@ -4,6 +4,8 @@
 
 **一把財務金鑰供查詢與儲存。** 每次請求必須同時通過 Google 身分、金鑰與操作權限檢查。支援追加預算、目標、固定支出與[第三階段帳戶管理資料](PORTFOLIO.md)。見[安全性與裝置驗證](SECURITY.md)。
 
+**Google 實際連線仍待驗收。** 請先看 [Google 隔離環境、全部屬性與驗收清單](GOOGLE-ACCEPTANCE.md)。執行 `node finance.connection.test.mjs` 可在本機檢查跨來源請求及轉址，不會連線 Google。
+
 ## 本機重現
 
 Node 24，先在儲存庫根目錄執行 npm ci、npm run check、npm run lint、npm run build。執行 `node finance.test.mjs` 會以 VM、試算表替身及程序內隨機金鑰驗證 Code.gs 與 TypeScript 客戶端。下列步驟只在本機測試假端點。請勿設定真實金鑰。
@@ -44,12 +46,7 @@ Node 24，先在儲存庫根目錄執行 npm ci、npm run check、npm run lint�
 
 ## 日後經核准的沙盒設定與實機驗收
 
-1. 建立全新的獨立 Apps Script 專案，使用 V8 與 Asia/Taipei。同時加入 Code.gs 與 Portfolio.gs。選用無私人內容的隔離試算表，核對日期欄、出勤標記、表頭、公式與自動化依賴。不要貼入原專案或變更原部署。
-2. 在指令碼屬性填入 FINANCE_SHEET_ID（沙盒 ID）、FINANCE_USER（允許的 Google 帳號完整信箱）及 FINANCE_KEY_SHA256（依[金鑰設定](SECURITY.md)產生的摘要）。可另設 FINANCE_ACTIONS 縮小權限。限制專案編輯權。
-3. 僅在授權後的沙盒，透過編輯器偵錯執行 previewFinance 並查看回傳值。若有差異先停止。確認後由指定擁有者執行 initializeFinance、initializePlanning 與 initializePortfolio，只建立缺少的財務專用分頁。重新核對表頭。這些指令不對外開放。
-4. 未來獲准才另建網頁應用程式部署，採存取者身分執行並限制 Google 登入，禁止匿名。逐一驗證允許帳號、其他帳號、已登出、空身分、撤銷金鑰、越權與撤銷 Google 授權。Session.getActiveUser() 無法提供已核准信箱必須拒絕。測試只給必需的試算表與信箱存取權。
-5. VITE_FINANCE_ENDPOINT 僅接受經核對的獨立公開 /exec 網址。不要填入任何金鑰或 ID 參數。先以測試帳號與臨時金鑰，由本機及日後核准的 Pages 來源在 Safari、Chromium 驗證帶憑證 POST、轉址及最終 JSON 可讀。確認回應允許指定來源及跨來源憑證、非萬用來源，確認登入頁 HTML、第三方 Cookie 阻擋或 CORS 失敗均不顯示數字。Google 可能無法同時支援此跨來源模式與使用者身分。若失敗，停止上線，先提登入流程差異供確認，禁止降級為匿名或 no-cors。
-6. 核對缺欄、離線重整、單一金鑰讀寫、重送、衝突與授權撤銷。確認舊表與舊自動化完全不變。通過前不得改用正式資料。
+依 [Google 驗收指南](GOOGLE-ACCEPTANCE.md) 操作。沙盒建立階段需要 Code.gs、Portfolio.gs、sandbox/Sandbox.gs 與 sandbox/appsscript.json。先限定查詢，完成隔離表驗收後移除 Sandbox.gs。Google 實際連線測試要另行取得測試部署授權。若身分、帶憑證的 CORS 或轉址任一項不符，停止上線，不得開放匿名、改用 no-cors 或調整正式試算表。
 
 ## 停用與輪替
 

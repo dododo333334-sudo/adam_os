@@ -15,8 +15,8 @@ print(hashlib.sha256(key.encode("utf-8")).hexdigest())'
 
 ## 每次請求的授權
 
-- 網頁應用程式使用存取者身分，僅限 Google 登入。每次 POST 先檢查 Session.getActiveUser() 的非空信箱與 FINANCE_USER 完全相符、金鑰摘要吻合、操作在允許清單中。取得指令碼鎖後、存取試算表前再次檢查。請求不可自訂使用者、角色或寫入範圍。
-- FINANCE_ACTIONS 未設定時，指定帳號可使用 `month,dashboard,saveBudget,saveGoal,confirmFixed,saveAccount,saveCard,saveBill,saveLoan,savePayment`。若要縮小權限，填入逗號分隔的子集。空字串不授權任何操作，未知操作無效。網頁首次連線與儲存後更新都需要 dashboard。要立即停用所有請求，移除 FINANCE_KEY_SHA256。
+- 網頁應用程式使用存取者身分，僅限 Google 登入。每次 POST 先檢查 Session.getActiveUser() 與 Session.getEffectiveUser() 的非空信箱均與 FINANCE_USER 完全相符、金鑰摘要吻合、操作在允許清單中。取得指令碼鎖後、存取試算表前再次檢查。請求不可自訂使用者、角色或寫入範圍。
+- FINANCE_ACTIONS 未設定時，指定帳號可使用 `month,dashboard,saveBudget,saveGoal,confirmFixed,saveAccount,saveCard,saveBill,saveLoan,savePayment`。若要縮小權限，填入逗號分隔的子集。空字串不授權任何操作，未知操作無效。網頁首次連線與儲存後更新都需要 dashboard。要立即停用所有請求，移除 FINANCE_KEY_SHA256。第一次驗收依 [Google 驗收指南](GOOGLE-ACCEPTANCE.md) 明確設定查詢清單。
 - 只追加預算、目標、固定支出、帳戶設定、卡片、帳單、貸款與還款紀錄版本。伺服器檢查重送識別及修訂版。封存目標與清除裝置授權需確認，登錄或修改還款也有確認提示，沒有永久刪除帳務的 API。確認視窗用來防止誤觸，後端獨立執行權限檢查。
 - 解鎖後，分頁僅在記憶體持有金鑰，透過 HTTPS POST 本文提交。離開財務畫面清空資料，同一分頁在 30 分鐘內可切回查詢及儲存。讀寫不延長期限。到期、時鐘倒退、重新整理、pagehide、手動鎖定或授權失敗會清除工作階段。回到前景及操作時再次檢查。這是前端鎖定期限，金鑰本身的有效期由後端輪替控制。
 - 手動鎖定、中斷、清除或授權失敗時透過 BroadcastChannel 通知同來源其他分頁鎖定，不傳送金鑰或資料。已送出的寫入可能已完成，連線中斷後請先查詢再操作。

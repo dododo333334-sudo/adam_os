@@ -12,6 +12,7 @@ const props = {
   FINANCE_SHEET_ID: "sandbox",
 };
 let user = props.FINANCE_USER;
+let executor = user;
 const sheets = new Map();
 function add(name, values = []) {
   const sheet = {
@@ -50,7 +51,7 @@ const api = vm.createContext({
     }),
   },
   Session: {
-    getEffectiveUser: () => ({ getEmail: () => user }),
+    getEffectiveUser: () => ({ getEmail: () => executor }),
     getActiveUser: () => ({ getEmail: () => user }),
   },
   LockService: {
@@ -92,6 +93,9 @@ const attendance = add("出勤", [
   [new Date("2032-03-01T06:00Z"), true],
 ]);
 const query = { action: "month", key: credential, month: "2032-01" };
+executor = "different@example.invalid";
+assert.equal(call(query).error, "unauthorized");
+executor = user;
 assert.equal(call(query).error, "missing");
 api.initializeFinance();
 api.initializeFinance();
@@ -615,6 +619,9 @@ const bill = {
   dueDate: "2032-01-23",
   status: "待扣款",
 };
+for (const dueDate of ["2032-01-05", "2032-01-06"]) {
+  assert.equal(call(record({ ...bill, dueDate }, "saveBill")).error, "invalid");
+}
 register("saveBill", bill);
 assert.equal(call(record(bill, "saveBill")).error, "conflict");
 assert.equal(
@@ -706,9 +713,48 @@ const [mod] = await build({
     write: false,
   },
 });
-const { amortization, dueDate, dueInfo, cardReminders } = await import(
-  "data:text/javascript;base64," +
-    Buffer.from(mod.output[0].code).toString("base64")
+const { amortization, closingDate, dueDate, dueInfo, cardReminders } =
+  await import(
+    "data:text/javascript;base64," +
+      Buffer.from(mod.output[0].code).toString("base64")
+  );
+for (const [month, close, due, expected] of [
+  ["2031-02", 28, 31, "2031-03-31"],
+  ["2031-02", 29, 30, "2031-03-30"],
+  ["2031-02", 27, 31, "2031-02-28"],
+  ["2032-02", 28, 31, "2032-02-29"],
+  ["2032-02", 29, 30, "2032-03-30"],
+  ["2032-02", 30, 31, "2032-03-31"],
+  ["2032-01", 31, 30, "2032-02-29"],
+  ["2031-01", 31, 30, "2031-02-28"],
+  ["2032-04", 30, 31, "2032-05-31"],
+  ["2032-12", 31, 31, "2033-01-31"],
+  ["2100-02", 28, 29, "2100-03-29"],
+]) {
+  assert.equal(dueDate({ close, due }, month), expected);
+}
+for (const month of ["2031-02", "2032-02", "2032-04", "2032-12"]) {
+  for (let close = 1; close <= 31; close++) {
+    const closing = closingDate({ close }, month);
+    assert.equal(api.closingDate_(month, close), closing);
+    for (let due = 1; due <= 31; due++) {
+      const actual = dueDate({ close, due }, month);
+      assert(actual > closing);
+      assert.equal(new Date(actual).toISOString().slice(0, 10), actual);
+      assert.equal(
+        actual.startsWith(month),
+        Math.min(
+          due,
+          new Date(
+            Date.UTC(+month.slice(0, 4), +month.slice(5), 0),
+          ).getUTCDate(),
+        ) > Number(closing.slice(-2)),
+      );
+    }
+  }
+}
+console.log(
+  "Card calendar: 3844 short-month, leap and year boundary combinations OK",
 );
 assert.equal(dueDate({ due: 31, close: 12 }, "2032-02"), "2032-02-29");
 assert.equal(dueDate({ due: 2, close: 28 }, "2031-12"), "2032-01-02");
@@ -735,9 +781,9 @@ assert.equal(amortization({ ...ldata, opening: 0 }, []).terms, 0);
 const inputSheet = sheets.get("月底資產來源");
 assert.throws(() => api.captureMonthEnd(), /unauthorized/);
 props.FINANCE_SNAPSHOT_ENABLED = "yes";
-user = "";
+executor = "";
 assert.throws(() => api.captureMonthEnd(), /unauthorized/);
-user = props.FINANCE_USER;
+executor = props.FINANCE_USER;
 assert.equal(api.captureMonthEnd(), "非月底");
 serverNow = "2032-01-31T15:05:00Z";
 const saved = assets.values.pop();
@@ -783,6 +829,101 @@ loansTable.values[0].pop();
 console.log(
   "Accounts, card dues, loan principal/interest, snapshots, isolation and replay OK",
 );
+
+// Exercise the optional editor-only setup against a fresh in-memory workbook.
+{
+  const manifest = JSON.parse(
+    readFileSync("finance-script/sandbox/appsscript.json", "utf8"),
+  );
+  assert.deepEqual(manifest.webapp, {
+    access: "MYSELF",
+    executeAs: "USER_ACCESSING",
+  });
+  assert.equal(manifest.timeZone, "Asia/Taipei");
+  const tempProps = { ...props, FINANCE_ACTIONS: "month,dashboard" };
+  const temp = new Map();
+  let created = 0,
+    tz = "";
+  const workbook = {
+    getSheetByName: (name) => temp.get(name),
+    getId: () => "isolated",
+    getSpreadsheetTimeZone: () => tz,
+    setSpreadsheetTimeZone: (value) => {
+      tz = value;
+    },
+    insertSheet(name) {
+      assert(!temp.has(name));
+      const rows = [];
+      const sheet = {
+        getLastColumn: () => rows[0]?.length || 0,
+        getDataRange: () => ({ getValues: () => structuredClone(rows) }),
+        getRange: () => ({
+          setNumberFormat() {},
+          getValues: () => structuredClone(rows.slice(0, 1)),
+          setValues(data) {
+            rows.push(...structuredClone(data));
+          },
+        }),
+      };
+      temp.set(name, sheet);
+      return sheet;
+    },
+  };
+  const context = vm.createContext({
+    Date,
+    Utilities: api.Utilities,
+    LockService: api.LockService,
+    Session: { ...api.Session, getScriptTimeZone: () => manifest.timeZone },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperties: () => ({ ...tempProps }),
+        getProperty: (k) => tempProps[k],
+        setProperty: (k, v) => {
+          tempProps[k] = v;
+        },
+      }),
+    },
+    SpreadsheetApp: {
+      create: () => {
+        created++;
+        return workbook;
+      },
+      flush() {},
+      openById(id) {
+        assert.equal(id, "isolated");
+        return workbook;
+      },
+    },
+  });
+  vm.runInContext(
+    source + "\n" + readFileSync("finance-script/sandbox/Sandbox.gs", "utf8"),
+    context,
+  );
+  assert.throws(() => context.createFinanceSandbox(), /conflict/);
+  delete tempProps.FINANCE_SHEET_ID;
+  tempProps.FINANCE_SNAPSHOT_ENABLED = "yes";
+  assert.throws(() => context.createFinanceSandbox(), /invalid/);
+  delete tempProps.FINANCE_SNAPSHOT_ENABLED;
+  tempProps.FINANCE_ACTIONS = "saveBudget";
+  assert.throws(() => context.createFinanceSandbox(), /invalid/);
+  tempProps.FINANCE_ACTIONS = "month,dashboard";
+  assert.equal(created, 0);
+  context.createFinanceSandbox();
+  assert.equal(temp.size, 4);
+  assert.throws(() => context.createFinanceSandbox(), /conflict/);
+  assert.throws(() => context.verifyFinanceSandbox(), /schema/);
+  for (let pass = 0; pass < 2; pass++) {
+    context.initializeFinance();
+    context.initializePlanning();
+    context.initializePortfolio();
+    assert.match(context.verifyFinanceSandbox(), /通過/);
+    assert.equal(temp.size, 14);
+  }
+  assert.equal(created, 1);
+  console.log(
+    "Isolated workbook setup, manifest, read-only verification and refusal to reuse IDs OK",
+  );
+}
 
 if (!process.env.FINANCE_BROWSER) process.exit(0);
 const browser = await chromium.launch({
@@ -1048,6 +1189,10 @@ try {
         await field("billed").fill("135");
         await field("paid").fill("10");
         await field("unbilled").fill("50");
+        await field("dueDate").fill("2032-01-18");
+        await p.getByText("確認儲存").click();
+        await p.getByText(/繳款期限必須晚於結帳日/).waitFor();
+        await field("dueDate").fill("2032-02-03");
         await save();
         await see("NT$ 125");
         sheets.get("信用卡帳單").values.pop();
