@@ -48,6 +48,8 @@ function doPost(e) {
     ContentService.MimeType.JSON,
   );
 }
+// Release invariant. Only the in-memory test harness enables mock mutations.
+const allowMutations = false;
 function handle_(q) {
   const p = PropertiesService.getScriptProperties().getProperties();
   const email = Session.getActiveUser().getEmail();
@@ -59,7 +61,7 @@ function handle_(q) {
       keys.every((k) => typeof k === "string" && /^[a-f0-9]{64}$/.test(k)) &&
       keys[0] !== keys[1] &&
       (write
-        ? p.FINANCE_WRITES === "enabled" && q.key === keys[1]
+        ? allowMutations && p.FINANCE_WRITES === "enabled" && q.key === keys[1]
         : ["month", "dashboard"].includes(q.action) && q.key === keys[0]),
     "unauthorized",
   );
@@ -166,6 +168,7 @@ function previewFinance() {
   });
 }
 function initializeFinance() {
+  require_(allowMutations, "unauthorized");
   return locked_(() => {
     const p = PropertiesService.getScriptProperties();
     const ss = SpreadsheetApp.openById(p.getProperty("FINANCE_SHEET_ID"));
@@ -329,6 +332,7 @@ const assetColumns = [
   "可動用資金",
 ];
 function initializePlanning() {
+  require_(allowMutations, "unauthorized");
   return locked_(() => {
     const ss = SpreadsheetApp.openById(
       PropertiesService.getScriptProperties().getProperty("FINANCE_SHEET_ID"),

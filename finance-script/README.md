@@ -2,6 +2,8 @@
 
 這是獨立 V8 Apps Script 專案的原始碼。此階段只在本機使用虛構資料。沒有部署、觸發條件、試算表綁定或正式端點。原記帳、健身與既有自動化維持原狀。
 
+**本版對外唯讀。** 所有寫入契約及初始化僅供本機記憶體測試。正式腳本不接受透過屬性啟用寫入。見[安全規劃](SECURITY.md)。
+
 ## 本機重現
 
 Node 24，先在儲存庫根目錄執行 npm ci、npm run check、npm run lint、npm run build。執行 `node finance.test.mjs` 會以 VM、試算表替身及程序內隨機金鑰驗證 Code.gs 與 TypeScript 客戶端。下列步驟只在本機測試假端點。請勿設定真實金鑰。
@@ -10,7 +12,7 @@ Node 24，先在儲存庫根目錄執行 npm ci、npm run check、npm run lint�
 2. 終端機 B 在 Linux/macOS 執行以下指令，建置獨立的臨時副本。不要把這個副本發布。
    ```sh
    mock=$(mktemp -d)
-   VITE_FINANCE_ENDPOINT=https://script.google.com/macros/s/financeMock/exec npx vite build --outDir "$mock/adam_os"
+   VITE_FINANCE_ENDPOINT=https://script.google.com/macros/s/financeMock/exec npx vite build --mode finance-mock --outDir "$mock/adam_os"
    python3 -m http.server 3002 --bind 127.0.0.1 --directory "$mock"
    ```
 3. 終端機 C 執行 `FINANCE_BROWSER=1 node finance.test.mjs`。Playwright 攔截 POST 交給同一個 VM。測試端模擬允許跨來源憑證，不代表 Google 會允許。截圖在 shots/，不進 Git。
@@ -37,21 +39,21 @@ Node 24，先在儲存庫根目錄執行 npm ci、npm run check、npm run lint�
 僅 text/plain POST JSON，不接受額外欄位。禁止指定文件、工作表或範圍。每次核對 Google 使用者、操作及相應金鑰。回應由前端 Zod 驗證，逾時 12 秒。
 
 - month 請求欄位為 action、key、month。回應為 version 1、timeZone Asia/Taipei、month、data。data 為 null 或 {days, limits}，limits 每項為 {category, amount, revision}，沿用先前月份時 revision 為 0。
-- saveBudget 另外帶 rule，僅接受 id、scope（總預算或分類）、category、base、daily、adjustment、expected。expected 為該月該範圍的現有修訂版，首次為 0。成功回傳 version、month、id、revision。相同 ID、相同內容的重試回傳原版本，不再寫入。相同 ID 內容不同或舊版本回傳 conflict。網路中斷後以同一 ID 重試。ScriptLock 只涵蓋此獨立專案，其他程式與人工不得編輯新表。前端預算頁使用此操作。
-- 失敗僅回 error 代碼。unauthorized、missing、schema、marker、invalid、conflict、busy、unavailable。失敗或斷線清空畫面，切換月份取消舊請求。無快取、備份或裝置記憶。金鑰只透過請求本文傳送，勿記錄請求或截圖金鑰。
+- saveBudget 另外帶 rule，僅接受 id、scope（總預算或分類）、category、base、daily、adjustment、expected。expected 為該月該範圍的現有修訂版，首次為 0。成功回傳 version、month、id、revision。相同 ID、相同內容的重試回傳原版本，不再寫入。相同 ID 內容不同或舊版本回傳 conflict。網路中斷後以同一 ID 重試。ScriptLock 只涵蓋此獨立專案，其他程式與人工不得編輯新表。僅本機模擬預算頁使用此操作。
+- 失敗僅回 error 代碼。unauthorized、missing、schema、marker、invalid、conflict、busy、unavailable。失敗或斷線清空畫面，切換月份取消舊請求。正式版無財務快取、備份或裝置記憶。金鑰只透過請求本文傳送，勿記錄請求或截圖金鑰。
 
 ## 日後經核准的沙盒設定與實機驗收
 
 1. 建立全新的獨立 Apps Script 專案，使用 V8 與 Asia/Taipei。只加入 Code.gs。選用無私人內容的隔離試算表，核對日期欄、出勤標記、表頭、公式與自動化依賴。不要貼入原專案或變更原部署。
-2. 在專案設定的指令碼屬性填 FINANCE_SHEET_ID（沙盒 ID）、FINANCE_USER（允許的 Google 帳號完整信箱）、FINANCE_READ_KEY 與 FINANCE_WRITE_KEY（由密碼管理器各自產生 64 位小寫十六進位字串，不重用其他系統金鑰）。兩者缺一或相同，全部拒絕。FINANCE_WRITES 留空。僅沙盒驗收受限寫入期間設為 enabled，結束立即刪除。限制腳本編輯權限。
-3. 僅在授權後的沙盒，透過編輯器偵錯執行 previewFinance 並查看回傳值。若有差異先停止。initializeFinance 只建立缺少的預算設定，不修補同名異構表，不建立其他分頁。第二階段另以 initializePlanning 建立缺少的財務目標、固定支出兩表。遇到同名異構停止該項。完成後再次預覽。以上工具不接受網頁呼叫。
+2. 在專案設定的指令碼屬性填 FINANCE_SHEET_ID（沙盒 ID）、FINANCE_USER（允許的 Google 帳號完整信箱）、FINANCE_READ_KEY 與 FINANCE_WRITE_KEY（由密碼管理器各自產生 64 位小寫十六進位字串，不重用其他系統金鑰）。兩者缺一或相同，全部拒絕。FINANCE_WRITES 留空。即使此屬性仍為 enabled，現行腳本也拒絕寫入。限制腳本編輯權限。
+3. 僅在授權後的沙盒，透過編輯器偵錯執行 previewFinance 並查看回傳值。若有差異先停止。僅用預先準備的虛構表格做唯讀驗收。initializeFinance 和 initializePlanning 在正式腳本均拒絕執行，只在測試替身建立分頁。
 4. 未來獲准才另建網頁應用程式部署，採存取者身分執行並限制 Google 登入，禁止匿名。逐一驗證允許帳號、其他帳號、已登出、空身分、撤銷金鑰、越權與撤銷 Google 授權。Session.getActiveUser() 無法提供已核准信箱必須拒絕。測試只給必需的試算表與信箱存取權。
 5. VITE_FINANCE_ENDPOINT 僅接受經核對的獨立公開 /exec 網址。不要填入任何金鑰或 ID 參數。先以測試帳號與臨時金鑰，由本機及日後核准的 Pages 來源在 Safari、Chromium 驗證帶憑證 POST、轉址及最終 JSON 可讀。確認回應允許指定來源及跨來源憑證、非萬用來源，確認登入頁 HTML、第三方 Cookie 阻擋或 CORS 失敗均不顯示數字。Google 可能無法同時支援此跨來源模式與使用者身分。若失敗，停止上線，先提登入流程差異供確認，禁止降級為匿名或 no-cors。
-6. 再核對同月重送、並行衝突、缺欄與離線重整，確認舊表與舊自動化完全不變。通過前不得改用正式資料。無正式寫入計畫。
+6. 核對缺欄與離線重整。重送和衝突僅在本機模擬，確認舊表與舊自動化完全不變。通過前不得改用正式資料。無正式寫入計畫。
 
 ## 停用與輪替
 
-立即停寫請刪 FINANCE_WRITES。撤銷任一金鑰即可阻止後續讀寫，或封存此獨立部署。輪替時以全新隨機值取代被撤銷的屬性，測試舊值被拒後才重新連線。撤銷無法遠端抹除已顯示的數字，各開啟頁面應手動中斷。移除前端端點可關閉入口的連線能力。不要刪除試算表或操作其他部署。
+寫入已停用，FINANCE_WRITES 請保持未設定。撤銷任一金鑰即可阻止後續讀寫，或封存此獨立部署。輪替時以全新隨機值取代被撤銷的屬性，測試舊值被拒後才重新連線。撤銷無法遠端抹除已顯示的數字，各開啟頁面應手動中斷。移除前端端點可關閉入口的連線能力。不要刪除試算表或操作其他部署。
 
 ## 第二階段資料介面
 

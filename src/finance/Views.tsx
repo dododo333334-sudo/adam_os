@@ -18,6 +18,7 @@ import {
   Scale,
 } from "lucide-react";
 import { Button, Sheet } from "../ui";
+import { sandbox } from "./client";
 import type { Dashboard, Entry, Cap, Goal, Fixed, Mutation } from "./client";
 import { budget, colors, group, sum, type Stats } from "./metrics";
 export type Edit =
@@ -214,16 +215,18 @@ function Goals({ p, full = false }: { p: Props; full?: boolean }) {
       title="財務目標"
       action={
         full ? (
-          <button
-            disabled={hidden || !active}
-            onClick={() => edit({ type: "goal" })}
-          >
-            <Plus />
-            新增目標
-          </button>
+          sandbox && (
+            <button
+              disabled={hidden || !active}
+              onClick={() => edit({ type: "goal" })}
+            >
+              <Plus />
+              新增目標
+            </button>
+          )
         ) : (
           <button onClick={() => go(2)}>
-            管理
+            查看
             <ChevronRight />
           </button>
         )
@@ -246,7 +249,7 @@ function Goals({ p, full = false }: { p: Props; full?: boolean }) {
               <div className="bar">
                 <b>{g.name}</b>
                 <span>{percent(rate)}</span>
-                {full && (
+                {full && sandbox && (
                   <button
                     aria-label={"編輯" + g.name}
                     disabled={hidden}
@@ -296,13 +299,17 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
       extra={full ? "fTint" : ""}
       action={
         full ? (
-          <button
-            disabled={hidden || d.issues.some((i) => i.startsWith("預算設定"))}
-            onClick={() => edit({ type: "cap", cap, category: "" })}
-          >
-            <Pencil />
-            編輯
-          </button>
+          sandbox && (
+            <button
+              disabled={
+                hidden || d.issues.some((i) => i.startsWith("預算設定"))
+              }
+              onClick={() => edit({ type: "cap", cap, category: "" })}
+            >
+              <Pencil />
+              編輯
+            </button>
+          )
         ) : (
           <button onClick={() => go(2)}>
             詳情
@@ -730,12 +737,14 @@ export function Analysis(p: Props) {
                     {x.item}
                     <small>{money(x.amount)} · 疑似每月扣款</small>
                   </span>
-                  <button
-                    disabled={hidden}
-                    onClick={() => edit({ type: "fixed", fixed: x })}
-                  >
-                    確認建立
-                  </button>
+                  {sandbox && (
+                    <button
+                      disabled={hidden}
+                      onClick={() => edit({ type: "fixed", fixed: x })}
+                    >
+                      確認建立
+                    </button>
+                  )}
                 </div>
               ))}
               {!d.fixed.length && !s.suggestions.length && (
@@ -821,10 +830,12 @@ export function Planning(p: Props) {
           title="分類預算"
           icon={<ChartPie />}
           action={
-            <button disabled={locked} onClick={() => edit({ type: "cap" })}>
-              <Plus />
-              新增分類
-            </button>
+            sandbox && (
+              <button disabled={locked} onClick={() => edit({ type: "cap" })}>
+                <Plus />
+                新增分類
+              </button>
+            )
           }
         >
           {!names.length && <p>尚未設定分類預算</p>}
@@ -836,13 +847,15 @@ export function Planning(p: Props) {
                 <div className="bar">
                   <b>{name}</b>
                   <span>{cap ? percent(t.rate) : "未設定"}</span>
-                  <button
-                    aria-label={"編輯" + name}
-                    disabled={locked}
-                    onClick={() => edit({ type: "cap", category: name, cap })}
-                  >
-                    <Pencil />
-                  </button>
+                  {sandbox && (
+                    <button
+                      aria-label={"編輯" + name}
+                      disabled={locked}
+                      onClick={() => edit({ type: "cap", category: name, cap })}
+                    >
+                      <Pencil />
+                    </button>
+                  )}
                 </div>
                 {cap && (
                   <Meter rate={t.rate} color={colors[i % colors.length]} />

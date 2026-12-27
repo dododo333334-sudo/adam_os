@@ -66,7 +66,16 @@ const api = vm.createContext({
     createTextOutput: (s) => ({ setMimeType: () => s }),
   },
 });
-vm.runInContext(readFileSync("finance-script/Code.gs", "utf8"), api);
+const source = readFileSync("finance-script/Code.gs", "utf8");
+const release = vm.createContext({ ...api });
+vm.runInContext(source, release);
+vm.runInContext(
+  source.replace(
+    "const allowMutations = false;",
+    "const allowMutations = true;",
+  ),
+  api,
+);
 const call = (q) =>
   JSON.parse(api.doPost({ postData: { contents: JSON.stringify(q) } }));
 const attendance = add("出勤", [
@@ -114,6 +123,12 @@ const rule = {
 const save = { action: "saveBudget", month: query.month, key: write, rule };
 assert.equal(call(save).error, "unauthorized");
 props.FINANCE_WRITES = "enabled";
+for (const action of ["saveBudget", "saveGoal", "confirmFixed"]) {
+  assert.throws(() => release.handle_({ ...save, action }), /unauthorized/);
+}
+assert.throws(() => release.initializeFinance(), /unauthorized/);
+assert.throws(() => release.initializePlanning(), /unauthorized/);
+assert.equal(release.handle_(query).version, 1);
 assert.equal(call({ ...save, key: read }).error, "unauthorized");
 assert.equal(call({ ...query, key: write }).error, "unauthorized");
 for (const patch of [
@@ -172,6 +187,7 @@ console.log(
 // Exercise the real TypeScript client without a network or browser.
 const { build } = await import("vite");
 const [result] = await build({
+  mode: "finance-mock",
   configFile: false,
   logLevel: "silent",
   define: {

@@ -1,5 +1,11 @@
 import { z } from "zod";
-const endpoint = import.meta.env.VITE_FINANCE_ENDPOINT;
+export const endpoint = import.meta.env.VITE_FINANCE_ENDPOINT;
+// Never enable editing or enrollment on a deployed site, even in a mock build.
+export const sandbox =
+  import.meta.env.MODE === "finance-mock" &&
+  endpoint === "https://script.google.com/macros/s/financeMock/exec" &&
+  (typeof window === "undefined" ||
+    window.location.origin === "http://localhost:3002");
 export const configured =
   typeof endpoint === "string" &&
   /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(endpoint) &&
@@ -32,7 +38,13 @@ export function message(error: unknown) {
     ? errors[error.message as keyof typeof errors]
     : errors.unavailable;
 }
-async function post<T>(body: object, reply: z.ZodType<T>, signal: AbortSignal) {
+async function post<T>(
+  body: { action: string; [key: string]: unknown },
+  reply: z.ZodType<T>,
+  signal: AbortSignal,
+) {
+  if (!sandbox && !["month", "dashboard"].includes(body.action))
+    throw Error("unauthorized");
   if (!configured) throw Error("unavailable");
   const controller = new AbortController();
   const cancel = () => controller.abort();
