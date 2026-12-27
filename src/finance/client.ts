@@ -1,6 +1,6 @@
 import { z } from "zod";
 export const endpoint = import.meta.env.VITE_FINANCE_ENDPOINT;
-// Never enable editing or enrollment on a deployed site, even in a mock build.
+// Identifies the isolated test harness only. Permission checks belong to the API.
 export const sandbox =
   import.meta.env.MODE === "finance-mock" &&
   endpoint === "https://script.google.com/macros/s/financeMock/exec" &&
@@ -43,8 +43,6 @@ async function post<T>(
   reply: z.ZodType<T>,
   signal: AbortSignal,
 ) {
-  if (!sandbox && !["month", "dashboard"].includes(body.action))
-    throw Error("unauthorized");
   if (!configured) throw Error("unavailable");
   const controller = new AbortController();
   const cancel = () => controller.abort();

@@ -17,33 +17,43 @@ const connect = async (p) => {
 let blocked = false,
   calls = 0;
 async function page(port, context) {
-  const ctx = context || await browser.newContext({viewport:{width:390,height:844}});const p = await ctx.newPage()
+  const ctx =
+    context ||
+    (await browser.newContext({ viewport: { width: 390, height: 844 } }));
+  const p = await ctx.newPage();
   p.setDefaultTimeout(5000);
   await p.route("https://script.google.com/**", async (route) => {
     const req = route.request(),
       q = req.postDataJSON();
     assert.equal(req.method(), "POST");
-    assert.equal(q.action, "dashboard");
+    assert(["dashboard", "saveBudget"].includes(q.action));
     assert(q.key === key);
     calls++;
     const json = blocked
       ? { error: "unauthorized" }
-      : {
-          version: 2,
-          timeZone: "Asia/Taipei",
-          month: q.month,
-          issues: [],
-          transactions: [],
-          assets: [],
-          goals: [],
-          accounts: [],
-          fixed: [],
-          months: Array.from({ length: 12 }, () => ({
+      : q.action === "saveBudget"
+        ? {
+            version: 1,
             month: q.month,
-            days: 1,
-            limits: [],
-          })),
-        };
+            id: q.rule.id,
+            revision: q.rule.expected + 1,
+          }
+        : {
+            version: 2,
+            timeZone: "Asia/Taipei",
+            month: q.month,
+            issues: [],
+            transactions: [],
+            assets: [],
+            goals: [],
+            accounts: [],
+            fixed: [],
+            months: Array.from({ length: 12 }, () => ({
+              month: q.month,
+              days: 1,
+              limits: [],
+            })),
+          };
     await route.fulfill({
       json,
       headers: {
@@ -77,10 +87,17 @@ try {
   const p = await page(3003);
   await connect(p);
   await click(p, "預算");
-  assert.equal(
-    await p.getByText(/編輯|新增目標|新增分類|記住此裝置/).count(),
-    0,
-  );
+  const save = async (page) => {
+    await click(page, "編輯");
+    await page.locator("[name=base]").fill("700");
+    assert.equal(await page.locator("input[type=password]").count(), 0);
+    const before = calls;
+    await click(page, "確認儲存");
+    await see(page, "已連線");
+    assert.equal(calls, before + 2);
+  };
+  assert.equal(await p.getByText("記住此裝置").count(), 0);
+  await save(p);
   await p.clock.fastForward(29 * 60000);
   await click(p, "更新");
   await see(p, "已連線");
@@ -99,7 +116,7 @@ try {
   await tab.close();
   await p.close();
   console.log(
-    "Read-only build, navigation, fixed expiry and cross-tab lock OK",
+    "Single-key build, navigation, fixed expiry and cross-tab lock OK",
   );
   const test = await page(3002);
   await authenticator(test, true);
@@ -110,11 +127,13 @@ try {
   await see(test, "使用裝置驗證解鎖");
   await click(test, "使用裝置驗證解鎖");
   await see(test, "已連線");
+  await click(test, "預算");
+  await save(test);
   await click(test, "鎖定");
   const inspect = async (tamper) =>
     test.evaluate(async (tamper) => {
       const db = await new Promise((resolve) => {
-        const r = indexedDB.open("adam-os.finance.v1");
+        const r = indexedDB.open("adam-os.finance.v2");
         r.onsuccess = () => resolve(r.result);
       });
       const tx = db.transaction("vault", "readwrite"),
@@ -151,6 +170,10 @@ try {
   await click(test, "使用裝置驗證解鎖");
   await test.getByRole("alert").waitFor();
   assert.equal(calls, before);
+  test.once("dialog", (d) => d.dismiss());
+  await click(test, "清除裝置授權");
+  assert(await inspect(false));
+  test.once("dialog", (d) => d.accept());
   await click(test, "清除裝置授權");
   await see(test, "已清除裝置授權");
   assert.equal(await inspect(false), null);

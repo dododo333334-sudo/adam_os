@@ -48,23 +48,45 @@ function doPost(e) {
     ContentService.MimeType.JSON,
   );
 }
-// Release invariant. Only the in-memory test harness enables mock mutations.
-const allowMutations = false;
-function handle_(q) {
+// Only these operations are exposed by doPost. Never accept an identity or role from JSON.
+const financeReads = ["month", "dashboard"];
+const financeWrites = ["saveBudget", "saveGoal", "confirmFixed"];
+function ownerProperties_() {
   const p = PropertiesService.getScriptProperties().getProperties();
   const email = Session.getActiveUser().getEmail();
-  const write = ["saveBudget", "saveGoal", "confirmFixed"].includes(q.action);
-  const keys = [p.FINANCE_READ_KEY, p.FINANCE_WRITE_KEY];
+  require_(email && email === p.FINANCE_USER, "unauthorized");
+  return p;
+}
+// Store only a verifier for the owner's random 256-bit credential.
+function validKey_(key, digest) {
+  const hex = (s) => typeof s === "string" && /^[a-f0-9]{64}$/.test(s);
+  if (!hex(key) || !hex(digest)) return false;
+  const bytes = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    key,
+    Utilities.Charset.UTF_8,
+  );
+  let diff = 0;
+  for (let i = 0; i < 32; i++)
+    diff |= (bytes[i] & 255) ^ parseInt(digest.slice(i * 2, i * 2 + 2), 16);
+  return diff === 0;
+}
+function authorize_(q) {
+  const p = ownerProperties_();
+  const actions = [...financeReads, ...financeWrites];
+  const granted = p.FINANCE_ACTIONS === undefined
+    ? actions
+    : p.FINANCE_ACTIONS.split(",").map(name => name.trim());
   require_(
-    email &&
-      email === p.FINANCE_USER &&
-      keys.every((k) => typeof k === "string" && /^[a-f0-9]{64}$/.test(k)) &&
-      keys[0] !== keys[1] &&
-      (write
-        ? allowMutations && p.FINANCE_WRITES === "enabled" && q.key === keys[1]
-        : ["month", "dashboard"].includes(q.action) && q.key === keys[0]),
+    q && actions.includes(q.action) && granted.includes(q.action) &&
+    validKey_(q.key, p.FINANCE_KEY_SHA256),
     "unauthorized",
   );
+  return p;
+}
+function handle_(q) {
+  authorize_(q);
+  const write = financeWrites.includes(q.action);
   require_(
     fields_(
       q,
@@ -74,7 +96,7 @@ function handle_(q) {
       monthPattern.test(q.month),
   );
   return locked_(() => {
-    const ss = SpreadsheetApp.openById(p.FINANCE_SHEET_ID);
+    const ss = SpreadsheetApp.openById(authorize_(q).FINANCE_SHEET_ID);
     if (q.action === "saveGoal" || q.action === "confirmFixed")
       return writeRecord_(ss, q);
     if (q.action === "dashboard") return dashboard_(ss, q.month);
@@ -123,6 +145,7 @@ function read_(sheet, headers) {
   return rows.filter((row) => row.some((v) => v !== ""));
 }
 function previewFinance() {
+  ownerProperties_();
   const ss = SpreadsheetApp.openById(
     PropertiesService.getScriptProperties().getProperty("FINANCE_SHEET_ID"),
   );
@@ -168,7 +191,7 @@ function previewFinance() {
   });
 }
 function initializeFinance() {
-  require_(allowMutations, "unauthorized");
+  ownerProperties_();
   return locked_(() => {
     const p = PropertiesService.getScriptProperties();
     const ss = SpreadsheetApp.openById(p.getProperty("FINANCE_SHEET_ID"));
@@ -332,7 +355,7 @@ const assetColumns = [
   "可動用資金",
 ];
 function initializePlanning() {
-  require_(allowMutations, "unauthorized");
+  ownerProperties_();
   return locked_(() => {
     const ss = SpreadsheetApp.openById(
       PropertiesService.getScriptProperties().getProperty("FINANCE_SHEET_ID"),

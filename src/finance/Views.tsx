@@ -18,7 +18,7 @@ import {
   Scale,
 } from "lucide-react";
 import { Button, Sheet } from "../ui";
-import { sandbox } from "./client";
+
 import type { Dashboard, Entry, Cap, Goal, Fixed, Mutation } from "./client";
 import { budget, colors, group, sum, type Stats } from "./metrics";
 export type Edit =
@@ -215,15 +215,13 @@ function Goals({ p, full = false }: { p: Props; full?: boolean }) {
       title="財務目標"
       action={
         full ? (
-          sandbox && (
-            <button
-              disabled={hidden || !active}
-              onClick={() => edit({ type: "goal" })}
-            >
-              <Plus />
-              新增目標
-            </button>
-          )
+          <button
+            disabled={hidden || !active}
+            onClick={() => edit({ type: "goal" })}
+          >
+            <Plus />
+            新增目標
+          </button>
         ) : (
           <button onClick={() => go(2)}>
             查看
@@ -249,7 +247,7 @@ function Goals({ p, full = false }: { p: Props; full?: boolean }) {
               <div className="bar">
                 <b>{g.name}</b>
                 <span>{percent(rate)}</span>
-                {full && sandbox && (
+                {full && (
                   <button
                     aria-label={"編輯" + g.name}
                     disabled={hidden}
@@ -299,17 +297,13 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
       extra={full ? "fTint" : ""}
       action={
         full ? (
-          sandbox && (
-            <button
-              disabled={
-                hidden || d.issues.some((i) => i.startsWith("預算設定"))
-              }
-              onClick={() => edit({ type: "cap", cap, category: "" })}
-            >
-              <Pencil />
-              編輯
-            </button>
-          )
+          <button
+            disabled={hidden || d.issues.some((i) => i.startsWith("預算設定"))}
+            onClick={() => edit({ type: "cap", cap, category: "" })}
+          >
+            <Pencil />
+            編輯
+          </button>
         ) : (
           <button onClick={() => go(2)}>
             詳情
@@ -345,10 +339,11 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
             </div>
           </div>
           {cap && (
-            <small>
-              基本額 {money(cap.base)} · 每出勤日 {money(cap.daily)} · 本月調整{" "}
-              {money(cap.adjustment)}
-            </small>
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              <small>基本額 {money(cap.base)}</small>
+              <small>每出勤日 {money(cap.daily)}</small>
+              <small>本月調整 {money(cap.adjustment)}</small>
+            </div>
           )}
         </>
       )}
@@ -737,14 +732,12 @@ export function Analysis(p: Props) {
                     {x.item}
                     <small>{money(x.amount)} · 疑似每月扣款</small>
                   </span>
-                  {sandbox && (
-                    <button
-                      disabled={hidden}
-                      onClick={() => edit({ type: "fixed", fixed: x })}
-                    >
-                      確認建立
-                    </button>
-                  )}
+                  <button
+                    disabled={hidden}
+                    onClick={() => edit({ type: "fixed", fixed: x })}
+                  >
+                    確認建立
+                  </button>
                 </div>
               ))}
               {!d.fixed.length && !s.suggestions.length && (
@@ -830,12 +823,10 @@ export function Planning(p: Props) {
           title="分類預算"
           icon={<ChartPie />}
           action={
-            sandbox && (
-              <button disabled={locked} onClick={() => edit({ type: "cap" })}>
-                <Plus />
-                新增分類
-              </button>
-            )
+            <button disabled={locked} onClick={() => edit({ type: "cap" })}>
+              <Plus />
+              新增分類
+            </button>
           }
         >
           {!names.length && <p>尚未設定分類預算</p>}
@@ -847,15 +838,13 @@ export function Planning(p: Props) {
                 <div className="bar">
                   <b>{name}</b>
                   <span>{cap ? percent(t.rate) : "未設定"}</span>
-                  {sandbox && (
-                    <button
-                      aria-label={"編輯" + name}
-                      disabled={locked}
-                      onClick={() => edit({ type: "cap", category: name, cap })}
-                    >
-                      <Pencil />
-                    </button>
-                  )}
+                  <button
+                    aria-label={"編輯" + name}
+                    disabled={locked}
+                    onClick={() => edit({ type: "cap", category: name, cap })}
+                  >
+                    <Pencil />
+                  </button>
                 </div>
                 {cap && (
                   <Meter rate={t.rate} color={colors[i % colors.length]} />
@@ -916,7 +905,7 @@ export function Editor({
   edit: Edit;
   d: Dashboard;
   close: () => void;
-  submit: (m: Mutation, key: string) => void;
+  submit: (m: Mutation) => void;
 }) {
   const g = edit.type === "goal" ? edit.goal : undefined,
     c = edit.type === "cap" ? edit.cap : undefined;
@@ -1014,7 +1003,15 @@ export function Editor({
                 data: edit.fixed,
               },
             };
-          submit(m, field("password"));
+          if (
+            g &&
+            form.has("archive") &&
+            !window.confirm(
+              "確定封存「" + g.name + "」？封存後將停止追蹤，無法再編輯。",
+            )
+          )
+            return;
+          submit(m);
         }}
       >
         {edit.type === "cap" ? (
@@ -1081,16 +1078,6 @@ export function Editor({
             {edit.fixed.amount.toLocaleString()}。僅記錄規則，不會自動扣款。
           </p>
         )}
-        <label>
-          財務寫入金鑰
-          <input
-            name="password"
-            type="password"
-            autoComplete="off"
-            required
-            pattern="[a-f0-9]{64}"
-          />
-        </label>
         {error && <p role="alert">{error}</p>}
         <Button className="w-full" variant="primary">
           確認儲存

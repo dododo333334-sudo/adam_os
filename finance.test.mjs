@@ -1,15 +1,14 @@
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 const key = () => randomBytes(32).toString("hex");
-const read = key(),
-  write = key();
+const credential = key();
+const digest = createHash("sha256").update(credential).digest("hex");
 const props = {
   FINANCE_USER: "review@example.invalid",
-  FINANCE_READ_KEY: read,
-  FINANCE_WRITE_KEY: write,
+  FINANCE_KEY_SHA256: digest,
   FINANCE_SHEET_ID: "sandbox",
 };
 let user = props.FINANCE_USER;
@@ -58,6 +57,12 @@ const api = vm.createContext({
     flush() {},
   },
   Utilities: {
+    DigestAlgorithm: { SHA_256: "sha256" },
+    Charset: { UTF_8: "utf8" },
+    computeDigest: (algorithm, input, encoding) =>
+      Array.from(
+        new Int8Array(createHash(algorithm).update(input, encoding).digest()),
+      ),
     formatDate: (date, timeZone) =>
       new Intl.DateTimeFormat("sv-SE", { timeZone }).format(date),
   },
@@ -67,15 +72,7 @@ const api = vm.createContext({
   },
 });
 const source = readFileSync("finance-script/Code.gs", "utf8");
-const release = vm.createContext({ ...api });
-vm.runInContext(source, release);
-vm.runInContext(
-  source.replace(
-    "const allowMutations = false;",
-    "const allowMutations = true;",
-  ),
-  api,
-);
+vm.runInContext(source, api);
 const call = (q) =>
   JSON.parse(api.doPost({ postData: { contents: JSON.stringify(q) } }));
 const attendance = add("出勤", [
@@ -85,7 +82,7 @@ const attendance = add("出勤", [
   [new Date("2032-01-31T16:00Z"), false],
   [new Date("2032-03-01T06:00Z"), true],
 ]);
-const query = { action: "month", key: read, month: "2032-01" };
+const query = { action: "month", key: credential, month: "2032-01" };
 assert.equal(call(query).error, "missing");
 api.initializeFinance();
 api.initializeFinance();
@@ -106,11 +103,11 @@ for (const extra of [
 for (user of ["", "other@example.invalid"])
   assert.equal(call(query).error, "unauthorized");
 user = props.FINANCE_USER;
-for (const bad of ["", write, key()]) {
-  props.FINANCE_READ_KEY = bad;
+for (const bad of ["", "malformed", key()]) {
+  props.FINANCE_KEY_SHA256 = bad;
   assert.equal(call(query).error, "unauthorized");
 }
-props.FINANCE_READ_KEY = read;
+props.FINANCE_KEY_SHA256 = digest;
 const rule = {
   id: "r" + key(),
   scope: "總預算",
@@ -120,17 +117,42 @@ const rule = {
   adjustment: -200,
   expected: 0,
 };
-const save = { action: "saveBudget", month: query.month, key: write, rule };
-assert.equal(call(save).error, "unauthorized");
-props.FINANCE_WRITES = "enabled";
-for (const action of ["saveBudget", "saveGoal", "confirmFixed"]) {
-  assert.throws(() => release.handle_({ ...save, action }), /unauthorized/);
+const save = {
+  action: "saveBudget",
+  month: query.month,
+  key: credential,
+  rule,
+};
+for (const action of [
+  "dashboard",
+  "month",
+  "saveBudget",
+  "saveGoal",
+  "confirmFixed",
+]) {
+  const q =
+    action === "dashboard" || action === "month"
+      ? { ...query, action }
+      : { ...save, action };
+  for (user of ["", "other@example.invalid"])
+    assert.equal(call(q).error, "unauthorized");
+  user = props.FINANCE_USER;
+  for (const invalid of [undefined, "", "Z".repeat(64), key(), digest])
+    assert.equal(call({ ...q, key: invalid }).error, "unauthorized");
+  props.FINANCE_ACTIONS = "unknown";
+  assert.equal(call(q).error, "unauthorized");
+  delete props.FINANCE_ACTIONS;
 }
-assert.throws(() => release.initializeFinance(), /unauthorized/);
-assert.throws(() => release.initializePlanning(), /unauthorized/);
-assert.equal(release.handle_(query).version, 1);
-assert.equal(call({ ...save, key: read }).error, "unauthorized");
-assert.equal(call({ ...query, key: write }).error, "unauthorized");
+props.FINANCE_ACTIONS = "dashboard,month";
+assert.equal(call(query).version, 1);
+assert.equal(call(save).error, "unauthorized");
+delete props.FINANCE_ACTIONS;
+assert.equal(
+  call({ ...query, action: "initializeFinance" }).error,
+  "unauthorized",
+);
+assert.equal(call({ ...query, action: "delete" }).error, "unauthorized");
+assert.equal(budget.length, 1);
 for (const patch of [
   { base: "1" },
   { extra: true },
@@ -215,20 +237,23 @@ try {
     return Response.json(call(JSON.parse(init.body)));
   };
   assert.equal(
-    (await client.saveBudget(query.month, rule, write, signal)).revision,
+    (await client.saveBudget(query.month, rule, credential, signal)).revision,
     1,
   );
   await assert.rejects(
-    client.saveBudget(query.month, rule, read, signal),
+    client.saveBudget(query.month, rule, key(), signal),
     /unauthorized/,
   );
   assert.deepEqual(
-    (await client.loadMonth(query.month, read, signal)).data,
+    (await client.loadMonth(query.month, credential, signal)).data,
     jan,
   );
   globalThis.fetch = async () =>
     Response.json({ ...call(query), month: "2032-12" });
-  await assert.rejects(client.loadMonth(query.month, read, signal), /schema/);
+  await assert.rejects(
+    client.loadMonth(query.month, credential, signal),
+    /schema/,
+  );
   globalThis.fetch = async (_, init) =>
     new Promise((_, reject) =>
       init.signal.addEventListener("abort", () => reject(Error())),
@@ -237,7 +262,7 @@ try {
   try {
     globalThis.setTimeout = (fn) => timer(fn, 5);
     await assert.rejects(
-      client.loadMonth(query.month, read, signal),
+      client.loadMonth(query.month, credential, signal),
       /timeout/,
     );
   } finally {
@@ -331,7 +356,7 @@ for (let i = 12; i >= 0; i--) {
 const record = (data, action = "saveGoal") => ({
   ...query,
   action,
-  key: write,
+  key: credential,
   rule: { request: "q" + key(), id: "a" + key(), expected: 0, data },
 });
 const goal = record({
@@ -343,7 +368,7 @@ const goal = record({
   account: "旅遊帳戶",
   archived: false,
 });
-assert.equal(call({ ...goal, key: read }).error, "unauthorized");
+assert.equal(call({ ...goal, key: key() }).error, "unauthorized");
 assert.equal(call(goal).revision, 1);
 assert.equal(call(goal).revision, 1);
 assert.equal(call(record(goal.rule.data)).error, "conflict");
@@ -365,7 +390,7 @@ const fixed = record(
   { category: "訂閱", item: "音樂方案", amount: 230 },
   "confirmFixed",
 );
-assert.equal(call({ ...fixed, key: read }).error, "unauthorized");
+assert.equal(call({ ...fixed, key: key() }).error, "unauthorized");
 assert.equal(
   call({
     ...fixed,
@@ -497,7 +522,7 @@ try {
     const input = p.locator("input[type=month]");
     const connect = async () => {
       await p.getByText("連線", { exact: true }).press("Enter");
-      await p.locator("input[type=password]").fill(read);
+      await p.locator("input[type=password]").fill(credential);
       await p.keyboard.press("Enter");
     };
     await input.fill(query.month);
@@ -549,7 +574,7 @@ try {
     }
     if (width === 1440) {
       const submit = async () => {
-        await p.locator("input[type=password]").fill(write);
+        assert.equal(await p.locator("input[type=password]").count(), 0);
         await p.getByText("確認儲存").click();
         await see("已連線");
       };
@@ -583,6 +608,10 @@ try {
       assert.equal(dashboard().goals.at(-1).saved, 200);
       await p.getByLabel("編輯測試計畫").click();
       await p.locator("[name=archive]").check();
+      p.once("dialog", (d) => d.dismiss());
+      await p.getByText("確認儲存").click();
+      assert(!dashboard().goals.at(-1).archived);
+      p.once("dialog", (d) => d.accept());
       await submit();
       assert(dashboard().goals.at(-1).archived);
       await nav("總覽");
@@ -603,10 +632,10 @@ try {
     assert.equal(await p.locator(".fTx").count(), 0);
     await input.fill(query.month);
     await see("1 天");
-    props.FINANCE_READ_KEY = key();
+    props.FINANCE_KEY_SHA256 = key();
     await p.getByText("更新", { exact: true }).click();
     await see("身分或金鑰驗證失敗，請重新連線。");
-    props.FINANCE_READ_KEY = read;
+    props.FINANCE_KEY_SHA256 = digest;
     assert.equal(await p.locator(".fTx").count(), 0);
     slow = true;
     await connect();
@@ -631,7 +660,7 @@ try {
             JSON.stringify(s).includes(key),
           )
         );
-      }, read),
+      }, credential),
     );
     await p.close();
     console.log(width, "finance UI OK");

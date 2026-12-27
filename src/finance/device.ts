@@ -1,15 +1,27 @@
-// Prototype only: shared Pages origins are not approved for enrollment.
-import { endpoint, sandbox } from "./client";
+import { endpoint, configured } from "./client";
+// Only enable credential enrollment on an explicitly reviewed, isolated origin.
+// The public origin pin is not a secret. Never derive it from the current URL.
+const trustedOrigin =
+  (location.protocol === "https:" || location.hostname === "localhost") &&
+  import.meta.env.VITE_FINANCE_DEVICE_ORIGIN === location.origin;
+export const deviceStorage = (() => {
+  try {
+    return (
+      window.isSecureContext && window.top === window && !!window.indexedDB
+    );
+  } catch {
+    return false;
+  }
+})();
 export const canEnroll =
-  sandbox &&
-  window.isSecureContext &&
-  window.top === window &&
+  configured &&
+  trustedOrigin &&
+  deviceStorage &&
   !!window.PublicKeyCredential &&
   !!navigator.credentials &&
-  !!crypto.subtle &&
-  !!window.indexedDB;
+  !!crypto.subtle;
 const random = (size: number) => crypto.getRandomValues(new Uint8Array(size));
-type RecordV1 = {
+type DeviceRecord = {
   id: ArrayBuffer;
   salt: Uint8Array<ArrayBuffer>;
   iv: Uint8Array<ArrayBuffer>;
@@ -17,18 +29,18 @@ type RecordV1 = {
   local: CryptoKey;
   box: ArrayBuffer;
 };
-async function storage(signal: AbortSignal, value?: RecordV1 | null) {
-  if (!canEnroll) throw Error();
+async function storage(signal: AbortSignal, value?: DeviceRecord | null) {
+  if (!deviceStorage) throw Error();
   signal.throwIfAborted();
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("adam-os.finance.v1", 1);
+    const request = indexedDB.open("adam-os.finance.v2", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("vault");
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(Error());
   });
   try {
     signal.throwIfAborted();
-    return await new Promise<RecordV1 | undefined>((resolve, reject) => {
+    return await new Promise<DeviceRecord | undefined>((resolve, reject) => {
       const tx = db.transaction(
         "vault",
         value === undefined ? "readonly" : "readwrite",
@@ -114,7 +126,7 @@ function cipher(iv: Uint8Array<ArrayBuffer>) {
     name: "AES-GCM",
     iv,
     additionalData: new TextEncoder().encode(
-      JSON.stringify(["finance-read-v1", location.origin, endpoint]),
+      JSON.stringify(["finance-account-v2", location.origin, endpoint]),
     ),
   };
 }
@@ -123,8 +135,8 @@ export async function enroll(key: string, signal: AbortSignal) {
   const created = await navigator.credentials.create({
     signal,
     publicKey: {
-      rp: { id: location.hostname, name: "Adam OS 財務測試" },
-      user: { id: random(32), name: "finance-test", displayName: "唯讀測試" },
+      rp: { id: location.hostname, name: "Adam OS 財務中心" },
+      user: { id: random(32), name: "adam-finance", displayName: "財務中心" },
       pubKeyCredParams: [
         { type: "public-key", alg: -7 },
         { type: "public-key", alg: -257 },
@@ -164,6 +176,7 @@ export async function enroll(key: string, signal: AbortSignal) {
   }
 }
 export async function unlock(signal: AbortSignal) {
+  if (!canEnroll) throw Error();
   const entry = await storage(signal);
   if (!entry) throw Error();
   const { id, salt, iv, localIV, local, box } = entry;

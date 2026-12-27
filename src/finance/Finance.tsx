@@ -25,7 +25,14 @@ import {
 } from "./client";
 import { metrics, monthAt } from "./metrics";
 import { Overview, Analysis, Planning, type Edit, Editor } from "./Views";
-import { canEnroll, remembered, enroll, unlock, forget } from "./device";
+import {
+  deviceStorage,
+  canEnroll,
+  remembered,
+  enroll,
+  unlock,
+  forget,
+} from "./device";
 import { sessionKey, startSession, onLock, lock } from "./session";
 import "./finance.css";
 
@@ -60,7 +67,7 @@ export function Finance({
     device.current = null;
   }
   function checkDevice() {
-    if (!canEnroll) return;
+    if (!configured || !deviceStorage) return;
     const task = new AbortController();
     remembered(task.signal)
       .then((v) => {
@@ -104,8 +111,7 @@ export function Finance({
         if (!task.signal.aborted) remember(true);
       } else {
         const key = await unlock(task.signal);
-        if (!task.signal.aborted)
-          await load(month, key, undefined, undefined, true);
+        if (!task.signal.aborted) await load(month, key, undefined, true);
       }
     } catch {
       if (!task.signal.aborted)
@@ -118,6 +124,12 @@ export function Finance({
     }
   }
   async function remove() {
+    if (
+      !window.confirm(
+        "確定中斷連線並清除此瀏覽器的財務授權？下次需重新輸入財務金鑰。",
+      )
+    )
+      return;
     lock("已鎖定", true);
     try {
       await forget();
@@ -135,7 +147,6 @@ export function Finance({
     value: string,
     key: string,
     mutation?: Mutation,
-    writeKey?: string,
     fresh = false,
   ) {
     if (!fresh && (!sessionKey() || sessionKey() !== key)) return;
@@ -154,8 +165,19 @@ export function Finance({
 
     set(mutation ? "儲存中…" : "載入中…");
     try {
-      if (sandbox && mutation && writeKey)
-        await commit(value, mutation, writeKey, request.signal);
+      let warning = "";
+      if (mutation) {
+        try {
+          await commit(value, mutation, key, request.signal);
+        } catch (error) {
+          if (
+            !(error instanceof Error) ||
+            !["invalid", "conflict", "busy"].includes(error.message)
+          )
+            throw error;
+          warning = message(error);
+        }
+      }
       if (active.current !== request || (!fresh && sessionKey() !== key))
         return;
       set("載入中…");
@@ -163,6 +185,7 @@ export function Finance({
       if (active.current !== request || (!fresh && sessionKey() !== key))
         return;
       if (fresh) startSession(key);
+      if (warning) tell(warning);
       show(reply);
       set(
         reply.months[0].days !== null ||
@@ -175,7 +198,11 @@ export function Finance({
       if (active.current !== request || (!fresh && sessionKey() !== key))
         return;
       lock(
-        message(error),
+        mutation &&
+          error instanceof Error &&
+          ["unavailable", "timeout"].includes(error.message)
+          ? "無法確認儲存結果，請重新連線核對後再操作。"
+          : message(error),
         error instanceof Error && error.message === "unauthorized",
       );
     }
@@ -275,50 +302,8 @@ export function Finance({
           </button>
         </div>
       </div>
-      {props ? (
-        <>
-          {data?.issues.length ? (
-            <details className="finWarning">
-              <summary>部分資料不完整 · {data.issues.length} 個來源</summary>
-              {data.issues.join("、")}
-            </details>
-          ) : null}
-          {tab === 0 ? (
-            <Overview {...props} />
-          ) : tab === 1 ? (
-            <Analysis {...props} />
-          ) : (
-            <Planning {...props} />
-          )}
-          {sandbox && edit && !hidden && (
-            <Editor
-              edit={edit}
-              d={props.d}
-              close={() => setEdit(undefined)}
-              submit={(m, key) => load(month, sessionKey(), m, key)}
-            />
-          )}
-        </>
-      ) : (
-        <section className="panel p-5">
-          <h2 className="flex items-center gap-2">
-            <Wallet /> {["財務總覽", "消費分析", "預算管理"][tab]}
-          </h2>
-          <p>
-            {!configured
-              ? "請先設定財務專用服務，再連線查看財務資料。"
-              : busy
-                ? "正在核對資料…"
-                : "選擇月份，使用財務讀取金鑰連線。"}
-          </p>
-        </section>
-      )}
-      <p>
-        {sandbox ? "隔離測試 · 僅供虛構資料編輯" : "唯讀模式"} · 解鎖後 30
-        分鐘自動鎖定。重新整理或關閉分頁需重新驗證。
-      </p>
       {notice && <p role="alert">{notice}</p>}
-      {canEnroll && (
+      {(canEnroll || saved) && (
         <div className="flex flex-wrap gap-3 justify-center">
           {!saved && data && (
             <button disabled={verifying} onClick={() => authorize(true)}>
@@ -326,7 +311,7 @@ export function Finance({
               記住此裝置
             </button>
           )}
-          {saved && !connected && (
+          {canEnroll && saved && !connected && (
             <button
               disabled={verifying || !month}
               onClick={() => authorize(false)}
@@ -344,6 +329,48 @@ export function Finance({
           {verifying && <button onClick={() => lock()}>取消驗證</button>}
         </div>
       )}
+      {props ? (
+        <>
+          {data?.issues.length ? (
+            <details className="finWarning">
+              <summary>部分資料不完整 · {data.issues.length} 個來源</summary>
+              {data.issues.join("、")}
+            </details>
+          ) : null}
+          {tab === 0 ? (
+            <Overview {...props} />
+          ) : tab === 1 ? (
+            <Analysis {...props} />
+          ) : (
+            <Planning {...props} />
+          )}
+          {edit && !hidden && (
+            <Editor
+              edit={edit}
+              d={props.d}
+              close={() => setEdit(undefined)}
+              submit={(m) => load(month, sessionKey(), m)}
+            />
+          )}
+        </>
+      ) : (
+        <section className="panel p-5">
+          <h2 className="flex items-center gap-2">
+            <Wallet /> {["財務總覽", "消費分析", "預算管理"][tab]}
+          </h2>
+          <p>
+            {!configured
+              ? "請先設定財務專用服務，再連線查看財務資料。"
+              : busy
+                ? "正在核對資料…"
+                : "選擇月份，使用財務金鑰連線。"}
+          </p>
+        </section>
+      )}
+      <p>
+        {sandbox ? "隔離測試 · 僅供虛構資料編輯" : "財務連線"} · 解鎖後 30
+        分鐘自動鎖定。重新整理或關閉分頁需重新驗證。
+      </p>
       {connected && (
         <button className="mx-auto" onClick={() => lock("尚未連線", true)}>
           <Unplug />
@@ -358,11 +385,11 @@ export function Finance({
               const input = e.currentTarget.querySelector("input")!;
               const key = input.value;
               input.value = "";
-              void load(month, key, undefined, undefined, true);
+              void load(month, key, undefined, true);
             }}
           >
             <label>
-              財務讀取金鑰
+              財務金鑰
               <input
                 type="password"
                 required
@@ -371,7 +398,10 @@ export function Finance({
                 title="請輸入 64 位小寫十六進位字元"
               />
             </label>
-            <p>只使用財務讀取金鑰，請勿輸入寫入或健身金鑰。</p>
+            <p>連線後即可依權限查詢與儲存。請勿使用健身金鑰。</p>
+            {canEnroll && (
+              <p>成功連線後可選「記住此裝置」，下次使用裝置驗證解鎖。</p>
+            )}
             <Button variant="primary" className="w-full">
               確認連線
             </Button>

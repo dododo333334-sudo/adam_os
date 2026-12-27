@@ -2,7 +2,7 @@
 
 這是獨立 V8 Apps Script 專案的原始碼。此階段只在本機使用虛構資料。沒有部署、觸發條件、試算表綁定或正式端點。原記帳、健身與既有自動化維持原狀。
 
-**本版對外唯讀。** 所有寫入契約及初始化僅供本機記憶體測試。正式腳本不接受透過屬性啟用寫入。見[安全規劃](SECURITY.md)。
+**一把財務金鑰供查詢與儲存。** 每次請求必須同時通過 Google 身分、金鑰與操作權限檢查。只允許追加預算、目標和固定支出設定。見[安全性與裝置驗證](SECURITY.md)。
 
 ## 本機重現
 
@@ -12,11 +12,11 @@ Node 24，先在儲存庫根目錄執行 npm ci、npm run check、npm run lint�
 2. 終端機 B 在 Linux/macOS 執行以下指令，建置獨立的臨時副本。不要把這個副本發布。
    ```sh
    mock=$(mktemp -d)
-   VITE_FINANCE_ENDPOINT=https://script.google.com/macros/s/financeMock/exec npx vite build --mode finance-mock --outDir "$mock/adam_os"
+   VITE_FINANCE_DEVICE_ORIGIN=http://localhost:3002 VITE_FINANCE_ENDPOINT=https://script.google.com/macros/s/financeMock/exec npx vite build --mode finance-mock --outDir "$mock/adam_os"
    python3 -m http.server 3002 --bind 127.0.0.1 --directory "$mock"
    ```
 3. 終端機 C 執行 `FINANCE_BROWSER=1 node finance.test.mjs`。Playwright 攔截 POST 交給同一個 VM。測試端模擬允許跨來源憑證，不代表 Google 會允許。截圖在 shots/，不進 Git。
-4. 依根目錄 README 執行 npm test 及兩種健身回歸，最後 git diff --check。
+4. 依 [SECURITY.md](SECURITY.md) 另啟動 3003 並執行裝置、安全性及一般建置測試。依根目錄 README 執行 npm test 及兩種健身回歸，最後 git diff --check。
 
 ## 資料字典
 
@@ -36,34 +36,34 @@ Node 24，先在儲存庫根目錄執行 npm ci、npm run check、npm run lint�
 
 ## 介面與寫入邊界
 
-僅 text/plain POST JSON，不接受額外欄位。禁止指定文件、工作表或範圍。每次核對 Google 使用者、操作及相應金鑰。回應由前端 Zod 驗證，逾時 12 秒。
+僅 text/plain POST JSON，不接受額外欄位。禁止指定文件、工作表或範圍。每次核對 Google 使用者、允許的操作及同一把財務金鑰。回應由前端 Zod 驗證，逾時 12 秒。
 
 - month 請求欄位為 action、key、month。回應為 version 1、timeZone Asia/Taipei、month、data。data 為 null 或 {days, limits}，limits 每項為 {category, amount, revision}，沿用先前月份時 revision 為 0。
-- saveBudget 另外帶 rule，僅接受 id、scope（總預算或分類）、category、base、daily、adjustment、expected。expected 為該月該範圍的現有修訂版，首次為 0。成功回傳 version、month、id、revision。相同 ID、相同內容的重試回傳原版本，不再寫入。相同 ID 內容不同或舊版本回傳 conflict。網路中斷後以同一 ID 重試。ScriptLock 只涵蓋此獨立專案，其他程式與人工不得編輯新表。僅本機模擬預算頁使用此操作。
-- 失敗僅回 error 代碼。unauthorized、missing、schema、marker、invalid、conflict、busy、unavailable。失敗或斷線清空畫面，切換月份取消舊請求。正式版無財務快取、備份或裝置記憶。金鑰只透過請求本文傳送，勿記錄請求或截圖金鑰。
+- saveBudget 另外帶 rule，僅接受 id、scope（總預算或分類）、category、base、daily、adjustment、expected。expected 為該月該範圍的現有修訂版，首次為 0。成功回傳 version、month、id、revision。相同 ID、相同內容的重試回傳原版本，不再寫入。相同 ID 內容不同或舊版本回傳 conflict。網路中斷後以同一 ID 重試。ScriptLock 只涵蓋此獨立專案，其他程式與人工不得編輯新表。
+- 失敗僅回 error 代碼。unauthorized、missing、schema、marker、invalid、conflict、busy、unavailable。拒絕授權或斷線時清空畫面，切換月份取消舊請求。寫入內容或版本有誤時重新查詢。財務資料不進入快取或入口備份。金鑰只透過請求本文傳送，勿記錄請求或截圖金鑰。
 
 ## 日後經核准的沙盒設定與實機驗收
 
 1. 建立全新的獨立 Apps Script 專案，使用 V8 與 Asia/Taipei。只加入 Code.gs。選用無私人內容的隔離試算表，核對日期欄、出勤標記、表頭、公式與自動化依賴。不要貼入原專案或變更原部署。
-2. 在專案設定的指令碼屬性填 FINANCE_SHEET_ID（沙盒 ID）、FINANCE_USER（允許的 Google 帳號完整信箱）、FINANCE_READ_KEY 與 FINANCE_WRITE_KEY（由密碼管理器各自產生 64 位小寫十六進位字串，不重用其他系統金鑰）。兩者缺一或相同，全部拒絕。FINANCE_WRITES 留空。即使此屬性仍為 enabled，現行腳本也拒絕寫入。限制腳本編輯權限。
-3. 僅在授權後的沙盒，透過編輯器偵錯執行 previewFinance 並查看回傳值。若有差異先停止。僅用預先準備的虛構表格做唯讀驗收。initializeFinance 和 initializePlanning 在正式腳本均拒絕執行，只在測試替身建立分頁。
+2. 在指令碼屬性填入 FINANCE_SHEET_ID（沙盒 ID）、FINANCE_USER（允許的 Google 帳號完整信箱）及 FINANCE_KEY_SHA256（依[金鑰設定](SECURITY.md)產生的摘要）。可另設 FINANCE_ACTIONS 縮小權限。限制專案編輯權。
+3. 僅在授權後的沙盒，透過編輯器偵錯執行 previewFinance 並查看回傳值。若有差異先停止。確認後由指定擁有者執行 initializeFinance 與 initializePlanning，僅建立缺少的預算設定、財務目標與固定支出分頁。重新核對表頭。這些指令不對外開放。
 4. 未來獲准才另建網頁應用程式部署，採存取者身分執行並限制 Google 登入，禁止匿名。逐一驗證允許帳號、其他帳號、已登出、空身分、撤銷金鑰、越權與撤銷 Google 授權。Session.getActiveUser() 無法提供已核准信箱必須拒絕。測試只給必需的試算表與信箱存取權。
 5. VITE_FINANCE_ENDPOINT 僅接受經核對的獨立公開 /exec 網址。不要填入任何金鑰或 ID 參數。先以測試帳號與臨時金鑰，由本機及日後核准的 Pages 來源在 Safari、Chromium 驗證帶憑證 POST、轉址及最終 JSON 可讀。確認回應允許指定來源及跨來源憑證、非萬用來源，確認登入頁 HTML、第三方 Cookie 阻擋或 CORS 失敗均不顯示數字。Google 可能無法同時支援此跨來源模式與使用者身分。若失敗，停止上線，先提登入流程差異供確認，禁止降級為匿名或 no-cors。
-6. 核對缺欄與離線重整。重送和衝突僅在本機模擬，確認舊表與舊自動化完全不變。通過前不得改用正式資料。無正式寫入計畫。
+6. 核對缺欄、離線重整、單一金鑰讀寫、重送、衝突與授權撤銷。確認舊表與舊自動化完全不變。通過前不得改用正式資料。
 
 ## 停用與輪替
 
-寫入已停用，FINANCE_WRITES 請保持未設定。撤銷任一金鑰即可阻止後續讀寫，或封存此獨立部署。輪替時以全新隨機值取代被撤銷的屬性，測試舊值被拒後才重新連線。撤銷無法遠端抹除已顯示的數字，各開啟頁面應手動中斷。移除前端端點可關閉入口的連線能力。不要刪除試算表或操作其他部署。
+只要查詢時，設定 FINANCE_ACTIONS 為 `month,dashboard`。移除此屬性會恢復全部五項權限。緊急停用請移除 FINANCE_KEY_SHA256，或封存此獨立部署。輪替時以全新隨機金鑰的摘要取代舊值，確認舊值被拒後，在各瀏覽器清除裝置授權並重新連線。撤銷無法遠端抹除已顯示的數字，各開啟頁面應手動中斷。不要刪除試算表或操作其他部署。
 
 ## 第二階段資料介面
 
 只在核准的隔離副本核對下列契約。原記帳、出勤、帳戶、月統計與資產歷史全部唯讀，既有部署及排程不變。
 
-- dashboard 使用讀取金鑰，請求欄位同 month。回應 version 2、timeZone、month、months（查詢月起倒序 12 個月，含出勤日、設定原值、當月調整、額度及該月版本）、transactions（含去年同期共 13 個月）、assets、accounts、goals、fixed、issues。來源失敗單獨標示，不以零替代，不回傳備註、家庭或代付欄。空交易月份無法證明有完整帳務，保留資料不足。
+- dashboard 請求欄位同 month。回應 version 2、timeZone、month、months（查詢月起倒序 12 個月，含出勤日、設定原值、當月調整、額度及該月版本）、transactions（含去年同期共 13 個月）、assets、accounts、goals、fixed、issues。來源失敗單獨標示，不以零替代，不回傳備註、家庭或代付欄。空交易月份無法證明有完整帳務，保留資料不足。
 - 資產歷史採外部提供的每月一列摘要。欄名依序為「月份、現金與存款、投資總額、信用卡未繳、貸款本金、可動用資金」。月份為 YYYY-MM 純文字，其餘為非負整數。淨資產採現金與存款加投資總額，再扣兩項負債。可動用資金須由來源提供，避免將受限資金列入。缺少必要組成就保留缺口，不自行回推，不新增任何快照、帳戶管理或排程。
 - 明細日期用 Sheets Date，依時間倒序顯示，保留同額同日各筆。金額為非負整數，收支方向用收入或支出。收支、分類或項目明確標為轉帳、轉入、轉出、信用卡繳款、繳卡費、卡費繳款、貸款本金、償還本金、還貸本金時，記為內部移轉，收支及預算排除。貸款利息須另列支出。未核對實際用字與混合本息格式前不可上線。
 - 空備註按一般收支處理。沙盒約定「不列入預算」或「預算影響：有號整數」可逐筆覆寫影響，正數消耗預算、負數抵扣。其他非空備註待確認，實際收支仍保留，受影響的已用及預測暫不顯示。沒有寫回明細或修改備註。
-- saveGoal、confirmFixed 使用寫入金鑰，受 FINANCE_WRITES 控制。請求沿用 saveBudget 外形，rule 為 {id,request,expected,data}，id 是資料 ID，request 為本次請求 ID，皆使用字母前綴加 UUID。回應 version 2、month、id、revision。兩張表使用「請求 ID、資料 ID、修訂版、內容 JSON、更新時間」。伺服器鎖定後核對版本，只追加，不覆寫。相同請求重送須使用原識別與內容。遇到逾時請先重新查詢，確認是否已寫入。
+- saveGoal、confirmFixed 使用相同財務金鑰，分別檢查操作權限。請求沿用 saveBudget 外形，rule 為 {id,request,expected,data}，id 是資料 ID，request 為本次請求 ID，皆使用字母前綴加 UUID。回應 version 2、month、id、revision。兩張表使用「請求 ID、資料 ID、修訂版、內容 JSON、更新時間」。伺服器鎖定後核對版本，只追加，不覆寫。相同請求重送須使用原識別與內容。遇到逾時請先重新查詢，確認是否已寫入。
 - 目標內容為 name、target、date（YYYY-MM-DD 或空白）、account、saved、paid、archived。進度按目前已存加累計已付款，或唯一連動帳戶的非負目前餘額加已付款。帳戶連動時 saved 必須為 0。已付部分請從手動已存中扣除，勿重複填入。已封存目標不再配置帳戶。帳戶和目標都顯示目前狀態，不隨月份回溯。固定支出只在確認後儲存 category、item、amount，沒有自動扣款或記帳。
 
 ## 分析口徑與限制
