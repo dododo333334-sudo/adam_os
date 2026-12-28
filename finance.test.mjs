@@ -1083,6 +1083,72 @@ let editorSheets;
   );
 }
 
+const [reviewLib] = await build({
+  configFile: false,
+  logLevel: "silent",
+  build: {
+    lib: { entry: "src/finance/review.ts", formats: ["es"] },
+    write: false,
+  },
+});
+const { report, split, match, categorized, inbox } = await import(
+  "data:text/javascript;base64," +
+    Buffer.from(reviewLib.output[0].code).toString("base64")
+);
+const example = {
+  id: "invoice-01",
+  transactionId: "txn-01",
+  vendor: "日光生活市集",
+  account: "生活帳戶",
+  day: "2032-01-19",
+  amount: 460,
+  discount: 1,
+  confirmed: false,
+  lines: [
+    { name: "茶包", category: "餐飲", item: "飲品", qty: 2, price: 100 },
+    { name: "咖啡", category: "餐飲", item: "飲品", qty: 1, price: 100 },
+    { name: "燈泡", category: "居家", item: "燈具", qty: 1, price: 161 },
+  ],
+};
+const ready = { ...example, confirmed: true };
+const rows = ["txn-01", "txn-02"].map((id) => ({
+  ...snapshot.transactions.find((t) => t.amount === 460),
+  id,
+}));
+assert.deepEqual(
+  split(ready).map((g) => g.amount),
+  [299, 161],
+);
+assert.equal(split({ ...ready, discount: 2 }), null);
+assert.equal(split({ ...ready, lines: [] }), null);
+assert.equal(match(ready, [ready], rows), "已核對");
+assert.equal(match(ready, [ready, ready], rows), "關聯待核對");
+assert.equal(match({ ...ready, transactionId: null }, [ready], rows), "待補登");
+assert.equal(match({ ...ready, amount: 459 }, [ready], rows), "帳目不符");
+assert.equal(categorized(rows, [ready]).length, 3);
+assert.equal(
+  categorized(rows, [ready]).reduce((a, t) => a + t.amount, 0),
+  920,
+);
+assert.equal(
+  inbox.safeParse({ payments: [ready, ready], runs: [] }).success,
+  false,
+);
+assert.equal(report(snapshot, stats, true).spent, 1110);
+assert.equal(report(snapshot, stats, false).rise.name, "餐飲");
+assert.equal(report(snapshot, stats, false).rise.delta, 1420);
+assert.equal(report(snapshot, stats, false).spent, stats.current.spent);
+assert.equal(report({ ...snapshot, goals: null }, stats, false).score, null);
+const complete = report(
+  { ...snapshot, goals: [{ target: 100, saved: 100, paid: 0 }] },
+  stats,
+  false,
+);
+assert(complete.score > 0 && complete.score <= 100);
+console.log(
+  "Payment identity, discounts, split conservation, report periods and missing data OK",
+);
+
 if (!process.env.FINANCE_BROWSER) process.exit(0);
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || "/usr/bin/chromium",
@@ -1092,11 +1158,18 @@ try {
   await empty.goto("http://localhost:3000/adam_os/");
   await empty.getByRole("link", { name: "財務中心" }).click();
   await empty.waitForURL("**/#/finance");
-  for (const suffix of ["/accounts", "/budget", "/analysis", ""]) {
+  for (const suffix of [
+    "/advisor",
+    "/reconcile",
+    "/accounts",
+    "/budget",
+    "/analysis",
+    "",
+  ]) {
     await empty.goto("http://localhost:3000/adam_os/#/finance" + suffix);
     await empty.reload();
     await empty.getByText("尚未設定連線").waitFor({ timeout: 5000 });
-    assert.equal(await empty.locator("nav button:disabled").count(), 2);
+    assert.equal(await empty.locator("nav button:disabled").count(), 0);
   }
   await empty.reload();
   await empty.getByText("尚未設定連線").waitFor({ timeout: 5000 });
@@ -1122,7 +1195,33 @@ try {
       assert.equal(req.url(), runURL(mockId));
       assert.equal(req.method(), "POST");
       assert(req.headers().authorization === "Bearer " + token);
-      const json = operation(call(command(req.postDataJSON())));
+      const reply = call(command(req.postDataJSON()));
+      if (reply.transactions && reply.month === query.month) {
+        reply.transactions.find((t) => t.amount === 460).id = "txn-01";
+        reply.inbox = {
+          payments: [
+            example,
+            {
+              ...example,
+              id: "invoice-02",
+              vendor: "松庭咖啡",
+              day: "2032-01-18",
+              transactionId: null,
+              lines: [],
+              discount: 0,
+              amount: 95,
+            },
+          ],
+          runs: [
+            {
+              source: "電子發票",
+              at: "2032-01-20T07:00:00+08:00",
+              state: "成功",
+            },
+          ],
+        };
+      }
+      const json = operation(reply);
       if (slow) await new Promise((resolve) => setTimeout(resolve, 300));
       await route.fulfill({
         json,
@@ -1173,8 +1272,18 @@ try {
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
-      for (const tab of ["總覽", "分析", "預算"]) {
+      for (const tab of ["總覽", "分析", "預算", "對帳", "顧問"]) {
         await nav(tab);
+        if (tab === "對帳") await see("2 筆需要確認");
+        if (tab === "顧問") {
+          await see("每週簡報");
+          await p.screenshot({
+            path: "shots/week-" + width + "-" + colorScheme + ".png",
+          });
+          await p.getByText("月度報告", { exact: true }).click();
+          await see("財務追蹤");
+        }
+
         assert(
           await p.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth,
@@ -1363,6 +1472,32 @@ try {
       await p.screenshot({
         path: "shots/finance-" + width + "-" + colorScheme + ".png",
       });
+    }
+    if (width === 390) {
+      await nav("對帳");
+      await p.getByText("日光生活市集").click();
+      await p.getByText("核對與修改").click();
+      await p.getByText("確認拆分").click();
+      await see("1 筆需要確認");
+      await p.getByText("松庭咖啡").click();
+      await p.getByText("手動補登").click();
+      await p.getByText("新增商品").click();
+      for (const [name, value] of [
+        ["品名", "咖啡"],
+        ["分類", "餐飲"],
+        ["項目", "飲品"],
+      ])
+        await p.getByLabel(name, { exact: true }).fill(value);
+      await p.getByText("模擬補登").click();
+      await see("本月已核對完成");
+      await nav("顧問");
+      await p.getByLabel("隱藏金額").click();
+      assert(!(await p.locator("main").innerText()).includes("NT$"));
+      await p.getByLabel("顯示金額").click();
+      await nav("對帳");
+      await p.getByText("更新", { exact: true }).click();
+      await see("2 筆需要確認");
+      await nav("總覽");
     }
     if (width === 1440) {
       const submit = async () => {

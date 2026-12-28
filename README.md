@@ -66,7 +66,7 @@ GitHub Pages 為公開靜態網站。同一帳號 github.io 底下的專案共�
 
 ## 財務中心 · 第四階段唯讀驗收
 
-原網站「財務管理 → 財務中心」沿用 `#/finance`、`#/finance/analysis`、`#/finance/budget`、`#/finance/accounts`。「個人記帳」保留原連結，對帳與顧問保留導覽位置。
+原網站「財務管理 → 財務中心」沿用 `#/finance`、`#/finance/analysis`、`#/finance/budget`、`#/finance/accounts`。「個人記帳」保留原連結，新增「對帳」`#/finance/reconcile` 與「顧問」`#/finance/advisor`。
 
 請依 [Google 隔離實機驗收指南](finance-script/GOOGLE-ACCEPTANCE.md) 產生唯一入口的 API 執行檔。GitHub Pages 工作流程未注入部署 ID，未設定時不會要求 Google 授權或顯示範例資料。Google Identity Services Token Model 取得短效權杖後，使用同一把財務金鑰呼叫 scripts.run。本版只讀取虛構試算表。所有編輯、確認與寫入功能限本機模擬建置驗收。
 
@@ -75,3 +75,9 @@ GitHub Pages 為公開靜態網站。同一帳號 github.io 底下的專案共�
 - 核准來源及支援 WebAuthn PRF 的裝置可在成功連線後選擇「記住此裝置」。更換端點須重新註冊，Google 授權仍須有效。
 
 詳見[裝置與金鑰](finance-script/SECURITY.md)、[資料契約與本機測試](finance-script/README.md)及[帳戶、信用卡與貸款](finance-script/PORTFOLIO.md)。本版未建立觸發條件。
+
+### 對帳與顧問的隔離測試
+
+- 對帳先顯示待處理的付款，展開才看商品、分攤與比對結果。執行紀錄預設收起。秘書長尚未接入，正常建置顯示未連線。只在本機模擬測試開放確認、修改及補登。換月、更新、鎖定或離開財務中心會清除模擬修改。
+- 顧問先顯示近七天摘要。切換月度報告可查支出變化、預算、存款、負債、目標與分項試算。依查詢月份的帳本即時計算，不傳送至外部 AI。沒有歷史報告儲存或自動排程。
+- [隔離測試方式](finance-script/README.md)沿用原有建置。瀏覽器測試提供虛構付款及執行紀錄，不會把範例放進網站。計算規則與串接前提見 [API.md](API.md)。

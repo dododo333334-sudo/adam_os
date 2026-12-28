@@ -401,7 +401,10 @@ export function Overview(p: Props) {
           <b>{percent(c.rate)}</b>
         </div>
         <Summary p={p} />
-        <Goals p={p} />
+        <details className="panel px-4">
+          <summary>財務目標與進度</summary>
+          <Goals p={p} />
+        </details>
       </div>
       <div className="fStack">
         <Card

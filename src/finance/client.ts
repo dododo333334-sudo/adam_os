@@ -1,3 +1,4 @@
+import { inbox } from "./review";
 import { portfolio, type Update } from "./portfolio";
 import { z } from "zod";
 import { authorization, expiredMessage } from "./oauth";
@@ -175,6 +176,7 @@ const dashboard = z.strictObject({
   month,
   issues: z.array(str),
   portfolio: portfolio.optional(),
+  inbox: inbox.nullish().catch(null),
   months: z
     .array(
       z.strictObject({
@@ -206,6 +208,7 @@ const dashboard = z.strictObject({
   transactions: z
     .array(
       z.strictObject({
+        id: z.string().min(1).optional(),
         day: z.iso.date(),
         kind: z.enum(["收入", "支出", "內部移轉"]),
         account: str,

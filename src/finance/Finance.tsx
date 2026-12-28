@@ -1,3 +1,5 @@
+import { Reconcile, Advisor } from "./ReviewPages";
+import { categorized, type Receipt } from "./review";
 import { Accounts } from "./Accounts";
 import { useEffect, useRef, useState, useMemo } from "react";
 import {
@@ -57,6 +59,7 @@ export function Finance({
       .format(new Date())
       .slice(0, 7),
   );
+  const [drafts, saveDrafts] = useState<Receipt[]>([]);
   const [section, setSection] = useState(0);
   const [dialog, open] = useState(false),
     [edit, setEdit] = useState<Edit>(),
@@ -134,6 +137,7 @@ export function Finance({
       cancel();
       verify(false);
       show(null);
+      saveDrafts([]);
       open(false);
       setEdit(undefined);
       tell("");
@@ -205,6 +209,7 @@ export function Finance({
     verify(false);
     tell("");
     show(null);
+    saveDrafts([]);
     open(false);
     setEdit(undefined);
     if (!key || !/^\d{4}-\d\d$/.test(value)) {
@@ -268,11 +273,56 @@ export function Finance({
   const busy = status.endsWith("…"),
     connected = !!data || busy,
     expired = status === expiredMessage;
-  const stats = useMemo(() => data && metrics(data), [data]);
+  const payments = useMemo(
+    () =>
+      (data?.inbox?.payments ?? []).map(
+        (x) => drafts.find((v) => v.id === x.id) ?? x,
+      ),
+    [data, drafts],
+  );
+  const book = useMemo(() => {
+    if (!data?.transactions || !sandbox || !drafts.length) return data;
+    const added = drafts.flatMap((x) =>
+      x.transactionId === "local:" + x.id &&
+      !data.transactions?.some((t) => t.id === x.transactionId)
+        ? [
+            {
+              id: x.transactionId,
+              day: x.day,
+              kind: "支出" as const,
+              amount: x.amount,
+              impact: null,
+              account: x.account,
+              category: "待分類",
+              item: x.vendor,
+              time: Date.parse(x.day),
+            },
+          ]
+        : [],
+    );
+    return {
+      ...data,
+      transactions: [...data.transactions, ...added].sort(
+        (a, b) => b.time - a.time,
+      ),
+    };
+  }, [data, drafts]);
+  const stats = useMemo(() => book && metrics(book), [book]);
+  const analysis = useMemo(
+    () =>
+      book && book.transactions && payments.length
+        ? { ...book, transactions: categorized(book.transactions, payments) }
+        : book,
+    [book, payments],
+  );
+  const detailed = useMemo(
+    () => (analysis === book ? stats : analysis && metrics(analysis)),
+    [analysis, book, stats],
+  );
   const props =
-    data && stats
+    book && stats
       ? {
-          d: data,
+          d: book,
           s: stats,
           hidden,
           money: (n: number | null | undefined) =>
@@ -362,23 +412,6 @@ export function Finance({
       {data && !sandbox && (
         <p className="financeReadonly">Google 試算表 · 唯讀驗收</p>
       )}
-      {(canEnroll || saved) && (
-        <div className="flex flex-wrap gap-3 justify-center">
-          {!saved && data && (
-            <button disabled={verifying} onClick={() => authorize(true)}>
-              <Fingerprint />
-              記住此裝置
-            </button>
-          )}
-          {saved && (
-            <button onClick={remove}>
-              <Trash2 />
-              清除裝置授權
-            </button>
-          )}
-          {verifying && <button onClick={() => lock()}>取消驗證</button>}
-        </div>
-      )}
       {props ? (
         <>
           {data?.issues.length ? (
@@ -390,9 +423,19 @@ export function Finance({
           {tab === 0 ? (
             <Overview {...props} />
           ) : tab === 1 ? (
-            <Analysis {...props} />
+            <Analysis {...props} s={detailed!} />
           ) : tab === 2 ? (
-            <Planning {...props} />
+            <Planning {...props} s={detailed!} />
+          ) : tab === 4 ? (
+            <Reconcile
+              {...props}
+              payments={payments}
+              save={(x) =>
+                saveDrafts((old) => [...old.filter((v) => v.id !== x.id), x])
+              }
+            />
+          ) : tab === 5 ? (
+            <Advisor {...props} d={analysis!} s={detailed!} />
           ) : (
             <Accounts
               {...props}
@@ -413,7 +456,17 @@ export function Finance({
       ) : (
         <section className="panel p-5">
           <h2 className="flex items-center gap-2">
-            <Wallet /> {["財務總覽", "消費分析", "預算管理", "帳戶管理"][tab]}
+            <Wallet />{" "}
+            {
+              [
+                "財務總覽",
+                "消費分析",
+                "預算管理",
+                "帳戶管理",
+                "對帳中心",
+                "財務顧問",
+              ][tab]
+            }
           </h2>
           <p>
             {!configured
@@ -439,6 +492,23 @@ export function Finance({
           <Unplug />
           中斷連線並清除畫面資料
         </button>
+      )}
+      {(canEnroll || saved) && (
+        <div className="flex flex-wrap gap-3 justify-center">
+          {!saved && data && (
+            <button disabled={verifying} onClick={() => authorize(true)}>
+              <Fingerprint />
+              記住此裝置
+            </button>
+          )}
+          {saved && (
+            <button onClick={remove}>
+              <Trash2 />
+              清除裝置授權
+            </button>
+          )}
+          {verifying && <button onClick={() => lock()}>取消驗證</button>}
+        </div>
       )}
       {dialog && (
         <Sheet title="連線財務資料" close={() => lock("尚未連線")}>

@@ -462,3 +462,107 @@ nav[aria-label="財務中心"] button:disabled {
   margin: 0 0 12px;
   text-align: center;
 }
+.finance .reviewHero {
+  border-radius: 22px;
+  padding: 21px;
+  background: #105850;
+  color: white;
+}
+.finance .advisorHero {
+  background: #344878;
+}
+.finance .reviewHero span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+}
+.finance .reviewHero h2 {
+  font-size: 21px;
+  margin: 12px 0;
+  font-weight: 650;
+}
+.finance .reviewHero small {
+  color: #eef6ff;
+}
+.finance .reviewHero button {
+  color: white;
+  margin-top: 10px;
+  padding: 0;
+  min-height: 44px;
+}
+.reviewHero .fMeter {
+  background: #ffffff30;
+  height: 6px;
+  margin: 16px 0 7px;
+}
+.reviewHero .fMeter i {
+  background: #8aebcc;
+}
+.finance .reviewScore {
+  display: block;
+  font-size: 24px;
+  margin: 6px 0;
+  color: var(--accent);
+}
+.finance .reviewList {
+  padding: 0 17px;
+}
+.reviewList details + details,
+.reviewLine + .reviewLine {
+  border-top: 1px solid var(--line);
+}
+.finance .reviewList summary,
+.reviewLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 50px;
+  font-size: 15px;
+}
+.reviewLine b {
+  flex-shrink: 0;
+}
+.reviewList summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  border: solid var(--quiet);
+  border-width: 0 1.5px 1.5px 0;
+}
+.reviewList details[open] summary::after {
+  transform: rotate(225deg);
+}
+.reviewList summary span {
+  flex: 1;
+}
+.reviewList small {
+  display: block;
+  margin-top: 3px;
+}
+.reviewList details[open] {
+  padding-bottom: 14px;
+}
+.reviewLog {
+  margin: 14px 4px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+.reviewForm {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.reviewForm fieldset {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px;
+  min-width: 0;
+}
+.reviewForm label,
+.reviewForm input {
+  min-width: 0;
+  width: 100%;
+}
