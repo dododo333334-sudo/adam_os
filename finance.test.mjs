@@ -1247,9 +1247,21 @@ try {
     await see("NT$ 8,037");
     await see("NT$ 358,800");
     assert.equal(await p.locator(".fTx").count(), 5);
+    assert(!(await p.getByLabel("2031-12 資產").isVisible()));
+    await p.locator(".assetHistory summary").press("Enter");
     await p.getByLabel("2031-12 資產").click();
     await see("NT$ 362,100");
     await p.getByLabel("2032-01 資產").click();
+    await p.locator(".assetHistory summary").click();
+    await p.locator(".finTasks summary").click();
+    await see("檢視消費分析");
+    await p.locator(".finTasks summary").click();
+    await p.getByRole("button", { name: "全部", exact: true }).click();
+    await p.getByLabel("搜尋交易").waitFor();
+    await p.getByRole("navigation").getByText("總覽").click();
+    await p.getByRole("button", { name: /待核對付款/ }).click();
+    await see("2 筆需要確認");
+    await p.getByRole("navigation").getByText("總覽").click();
     assert.equal(
       await p.evaluate(
         () => getComputedStyle(document.querySelector("main")).animationName,
@@ -1281,7 +1293,12 @@ try {
             path: "shots/week-" + width + "-" + colorScheme + ".png",
           });
           await p.getByText("月度報告", { exact: true }).click();
-          await see("財務追蹤");
+          await p.getByText("預算、存款與負債").click();
+          await see("檢視預算與目標");
+          await p.getByText("預算、存款與負債").click();
+          await p.evaluate(() =>
+            window.scrollTo({ top: 0, behavior: "instant" }),
+          );
         }
 
         assert(
@@ -1509,9 +1526,12 @@ try {
       await p.locator(".fRing svg").click({ position: { x: 161, y: 55 } });
       await see("所有分類");
       await p.getByText("所有分類").click();
+      await p.getByText("交易查詢", { exact: true }).click();
+      await p.getByText("按日期查看").click();
       await p.locator(".fCalendar button").nth(18).click();
       await p.getByLabel("搜尋交易").fill("燈具");
       await see("交易 · 2 筆");
+      await p.getByText("消費概況", { exact: true }).click();
       await p.getByText("確認建立").click();
       await submit();
       assert.equal(dashboard().fixed.length, 1);
@@ -1551,14 +1571,18 @@ try {
       assert(!(await p.locator(".fTiles").innerText()).includes("$"));
       ledger.values[0].pop();
     }
+    await nav("預算");
     await input.fill("2032-02");
     await see("0 天");
     await see("NT$ 8,200");
     await input.fill("2032-04");
     await see("該月無資料");
+    await nav("總覽");
     assert.equal(await p.locator(".fTx").count(), 0);
+    await nav("預算");
     await input.fill(query.month);
     await see("1 天");
+    await nav("總覽");
     props.FINANCE_KEY_SHA256 = key();
     await p.getByText("更新", { exact: true }).click();
     await see("身分或金鑰驗證失敗，請重新連線。");

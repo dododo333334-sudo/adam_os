@@ -60,6 +60,7 @@ export function Finance({
       .slice(0, 7),
   );
   const [drafts, saveDrafts] = useState<Receipt[]>([]);
+  const [searchFirst, wantSearch] = useState(false);
   const [section, setSection] = useState(0);
   const [dialog, open] = useState(false),
     [edit, setEdit] = useState<Edit>(),
@@ -196,6 +197,7 @@ export function Finance({
   }
   useEffect(() => {
     setEdit(undefined);
+    wantSearch(false);
     if (dialog) lock("尚未連線");
   }, [tab]);
   async function load(
@@ -336,44 +338,44 @@ export function Finance({
         }
       : null;
   return (
-    <div className="finance">
+    <div className={"finance" + (sandbox ? "" : " finRead")}>
       <div className="bar fitTop">
         <button onClick={home}>
           <ArrowLeft />
           首頁
         </button>
-        <span role="status">{status}</span>
+        <span role="status" className={data ? "finOnline" : undefined}>
+          {status}
+        </span>
         {connected && (
           <button onClick={() => lock("已鎖定", true)}>
             <LockKeyhole />
             鎖定
           </button>
         )}
-        {configured && (
+        {configured && connected && (
           <button
-            disabled={
-              !month || busy || verifying || (!connected && sdk === "loading")
-            }
-            onClick={() =>
-              connected ? load(month, sessionKey()) : connectGoogle()
-            }
+            disabled={!month || busy || verifying}
+            onClick={() => load(month, sessionKey())}
           >
-            {connected ? (
-              <>
-                <RefreshCw />
-                更新
-              </>
-            ) : (
-              <>
-                <Link2 />
-                {expired ? "重新授權" : sdk === "failed" ? "重試載入" : "連線"}
-              </>
-            )}
+            <RefreshCw />
+            更新
           </button>
         )}
       </div>
       <div className="bar finHeading">
-        <h1>財務中心</h1>
+        <h1>
+          {
+            [
+              "財務中心",
+              "消費分析",
+              "預算管理",
+              "帳戶管理",
+              "對帳中心",
+              "財務顧問",
+            ][tab]
+          }
+        </h1>
         <button
           aria-label={hidden ? "顯示金額" : "隱藏金額"}
           onClick={() => mask(!hidden)}
@@ -421,9 +423,20 @@ export function Finance({
             </details>
           ) : null}
           {tab === 0 ? (
-            <Overview {...props} />
+            <Overview
+              {...props}
+              payments={payments}
+              transactions={() => {
+                wantSearch(true);
+                go(1);
+              }}
+              go={(i) => {
+                if (i === 3) setSection(1);
+                go(i);
+              }}
+            />
           ) : tab === 1 ? (
-            <Analysis {...props} s={detailed!} />
+            <Analysis startSearch={searchFirst} {...props} s={detailed!} />
           ) : tab === 2 ? (
             <Planning {...props} s={detailed!} />
           ) : tab === 4 ? (
@@ -454,19 +467,16 @@ export function Finance({
           )}
         </>
       ) : (
-        <section className="panel p-5">
-          <h2 className="flex items-center gap-2">
-            <Wallet />{" "}
-            {
-              [
-                "財務總覽",
-                "消費分析",
-                "預算管理",
-                "帳戶管理",
-                "對帳中心",
-                "財務顧問",
-              ][tab]
-            }
+        <section className="panel finConnect">
+          <Wallet size={30} />
+          <h2>
+            {busy
+              ? status
+              : expired
+                ? "請重新授權"
+                : configured
+                  ? "連線查看財務資料"
+                  : "尚未設定財務服務"}
           </h2>
           <p>
             {!configured
@@ -477,15 +487,22 @@ export function Finance({
                   ? "準備 Google 授權服務…"
                   : busy
                     ? "請稍候，完成驗證後會自動更新。"
-                    : "選擇月份後按「" +
-                      (expired ? "重新授權" : "連線") +
-                      "」。請使用隔離測試帳號。Google 授權涵蓋電子郵件地址及該帳號可查看的所有試算表。授權後再用財務金鑰或裝置解鎖。"}
+                    : "使用隔離測試帳號授權，再以財務金鑰或裝置解鎖。授權範圍包含電子郵件地址及該帳號可檢視的所有試算表。"}
           </p>
+          {configured && !busy && (
+            <Button
+              variant="primary"
+              disabled={!month || verifying || sdk === "loading"}
+              onClick={connectGoogle}
+            >
+              <Link2 />
+              {expired ? "重新授權" : sdk === "failed" ? "重試載入" : "連線"}
+            </Button>
+          )}
         </section>
       )}
-      <p>
-        {sandbox ? "隔離測試 · 僅供虛構資料編輯" : "唯讀連線"} · 解鎖後 30
-        分鐘自動鎖定。重新整理或關閉分頁需重新驗證。
+      <p className="finSafety">
+        {sandbox ? "模擬資料" : "唯讀"} · 30 分鐘後自動鎖定
       </p>
       {connected && (
         <button className="mx-auto" onClick={() => lock("尚未連線", true)}>

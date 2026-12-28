@@ -10,7 +10,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Sheet, Button } from "../ui";
-import { Card, Meter, Transactions, type Props } from "./Views";
+import { Card, Fold, Meter, Transactions, type Props } from "./Views";
 import { match, split, report, type Receipt } from "./review";
 import { sandbox } from "./client";
 
@@ -272,7 +272,7 @@ export function Reconcile({
         ))}
       </div>
       <details className="reviewLog">
-        <summary>執行紀錄 · {runs.length} 筆</summary>
+        <summary>查看執行紀錄</summary>
         {runs.map((r, i) => (
           <p key={i}>
             {r.source} · {r.state} ·{" "}
@@ -399,45 +399,47 @@ export function Advisor({ d, s, money, go, hidden }: Props) {
               </details>
             </Card>
             {!weekly && (
-              <Card title="財務追蹤" icon={<History />}>
-                {[
-                  "剩餘預算",
-                  "目前固定支出合計",
-                  "月底可動用資金",
-                  "月底負債",
-                  "上月底負債",
-                  "本月淨資產變化",
-                ].map((n, i) => (
-                  <div className="bar reviewLine" key={n}>
-                    {n}
-                    <b>
-                      {money(
-                        [
-                          s.total.left,
-                          r.fixed,
-                          r.assets?.available,
-                          r.assets?.debt,
-                          previous?.debt,
-                          r.assets?.net != null && previous?.net != null
-                            ? r.assets.net - previous.net
-                            : null,
-                        ][i],
-                      )}
-                    </b>
-                  </div>
-                ))}
-                <p>目前銀行存款 · {money(r.deposit)}</p>
-                <p>
-                  目前目標進度 ·{" "}
-                  {r.goal === null
-                    ? "資料不足"
-                    : Math.round(r.goal * 100) + "%"}
-                </p>
-                <button onClick={() => go(2)}>
-                  檢視預算與目標
-                  <ArrowRight />
-                </button>
-              </Card>
+              <Fold label="預算、存款與負債">
+                <Card title="財務追蹤" icon={<History />}>
+                  {[
+                    "剩餘預算",
+                    "目前固定支出合計",
+                    "月底可動用資金",
+                    "月底負債",
+                    "上月底負債",
+                    "本月淨資產變化",
+                  ].map((n, i) => (
+                    <div className="bar reviewLine" key={n}>
+                      {n}
+                      <b>
+                        {money(
+                          [
+                            s.total.left,
+                            r.fixed,
+                            r.assets?.available,
+                            r.assets?.debt,
+                            previous?.debt,
+                            r.assets?.net != null && previous?.net != null
+                              ? r.assets.net - previous.net
+                              : null,
+                          ][i],
+                        )}
+                      </b>
+                    </div>
+                  ))}
+                  <p>目前銀行存款 · {money(r.deposit)}</p>
+                  <p>
+                    目前目標進度 ·{" "}
+                    {r.goal === null
+                      ? "資料不足"
+                      : Math.round(r.goal * 100) + "%"}
+                  </p>
+                  <button onClick={() => go(2)}>
+                    檢視預算與目標
+                    <ArrowRight />
+                  </button>
+                </Card>
+              </Fold>
             )}
             {!hidden && <p>依帳本紀錄即時計算，未自動調整預算。</p>}
           </div>

@@ -119,28 +119,6 @@ function Balances({ p, d, hidden, money, open, s }: Pane) {
       >
         {ready ? (
           <>
-            <div className="pfDonut">
-              <div
-                className="pfRing"
-                aria-hidden
-                style={{
-                  background: total
-                    ? "conic-gradient(" + stops + ")"
-                    : "var(--line)",
-                }}
-              >
-                <Wallet />
-              </div>
-              <div>
-                {groups.map((g) => (
-                  <div className="pfLegend" key={g.kind}>
-                    <i style={{ background: g.color }} />
-                    {g.kind}
-                    <b>{total ? fmt(g.amount / total) : "—"}</b>
-                  </div>
-                ))}
-              </div>
-            </div>
             <div className="pfNums">
               <div>
                 流動資產合計<b>{money(total)}</b>
@@ -149,6 +127,31 @@ function Balances({ p, d, hidden, money, open, s }: Pane) {
                 可動用資金<b>{money(available)}</b>
               </div>
             </div>
+            <details>
+              <summary>查看資產分布</summary>{" "}
+              <div className="pfDonut">
+                <div
+                  className="pfRing"
+                  aria-hidden
+                  style={{
+                    background: total
+                      ? "conic-gradient(" + stops + ")"
+                      : "var(--line)",
+                  }}
+                >
+                  <Wallet />
+                </div>
+                <div>
+                  {groups.map((g) => (
+                    <div className="pfLegend" key={g.kind}>
+                      <i style={{ background: g.color }} />
+                      {g.kind}
+                      <b>{total ? fmt(g.amount / total) : "—"}</b>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </details>{" "}
           </>
         ) : (
           <p>
@@ -163,6 +166,7 @@ function Balances({ p, d, hidden, money, open, s }: Pane) {
         icon={<Wallet />}
         action={
           <button
+            hidden={!sandbox}
             disabled={!sandbox || hidden || !p.saveAccount}
             aria-pressed={manage}
             onClick={() => setManage(!manage)}
@@ -235,6 +239,7 @@ function Cards({ p, d, money, hidden, open }: Pane) {
           信用卡管理
         </h2>
         <button
+          hidden={!sandbox}
           disabled={
             !sandbox || hidden || !cards || !p.saveAccount || !d.accounts
           }
@@ -270,6 +275,7 @@ function Cards({ p, d, money, hidden, open }: Pane) {
                     {c.name}
                   </h2>
                   <button
+                    hidden={!sandbox}
                     disabled={!sandbox || hidden}
                     aria-label={"設定" + c.name}
                     onClick={() => open({ action: "saveCard", old: c })}
@@ -290,17 +296,20 @@ function Cards({ p, d, money, hidden, open }: Pane) {
                 </div>
               </div>
               <div className="pfInside">
-                <div className="pfNums">
-                  <div>
-                    本期應繳<b>{money(b?.billed)}</b>
+                <details>
+                  <summary>本期帳單明細</summary>
+                  <div className="pfNums">
+                    <div>
+                      本期應繳<b>{money(b?.billed)}</b>
+                    </div>
+                    <div>
+                      已繳金額<b>{money(b?.paid)}</b>
+                    </div>
+                    <div>
+                      未出帳<b>{money(b?.unbilled)}</b>
+                    </div>
                   </div>
-                  <div>
-                    已繳金額<b>{money(b?.paid)}</b>
-                  </div>
-                  <div>
-                    未出帳<b>{money(b?.unbilled)}</b>
-                  </div>
-                </div>
+                </details>
                 <div className="bar">
                   <small>信用額度 {money(c.limit)}</small>
                   <small>
@@ -336,6 +345,7 @@ function Cards({ p, d, money, hidden, open }: Pane) {
                 <div className="bar">
                   <small>帳單月份 {d.month}</small>
                   <button
+                    hidden={!sandbox}
                     disabled={!sandbox || hidden || !history}
                     onClick={() =>
                       open({ action: "saveBill", card: c, old: b })
@@ -442,6 +452,7 @@ function Loans({ p, hidden, money, open }: Pane) {
           貸款管理
         </h2>
         <button
+          hidden={!sandbox}
           disabled={!sandbox || hidden || !p.saveLoan || !p.savePayment}
           onClick={() => open({ action: "saveLoan" })}
         >
@@ -465,6 +476,7 @@ function Loans({ p, hidden, money, open }: Pane) {
               action={
                 <button
                   aria-label={"編輯" + l.name}
+                  hidden={!sandbox}
                   disabled={!sandbox || hidden || !a}
                   onClick={() => open({ action: "saveLoan", old: l })}
                 >
@@ -513,6 +525,7 @@ function Loans({ p, hidden, money, open }: Pane) {
                   <div className="bar pfTitle">
                     <b>本金變化</b>
                     <button
+                      hidden={!sandbox}
                       disabled={!sandbox || hidden || !a.remaining}
                       onClick={() => open({ action: "savePayment", loan: l })}
                     >
@@ -520,7 +533,10 @@ function Loans({ p, hidden, money, open }: Pane) {
                       登錄還款
                     </button>
                   </div>
-                  <Trend points={a.points} />
+                  <details>
+                    <summary>查看本金趨勢</summary>
+                    <Trend points={a.points} />
+                  </details>
                   <details>
                     <summary>還款紀錄 · {a.payments.length} 筆</summary>
                     {a.payments
@@ -536,6 +552,7 @@ function Loans({ p, hidden, money, open }: Pane) {
                             </small>
                           </span>
                           <button
+                            hidden={!sandbox}
                             disabled={!sandbox || hidden}
                             aria-label={"修改還款" + r.date}
                             onClick={() =>

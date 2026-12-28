@@ -191,9 +191,9 @@ try {
     assert.equal(calls, before + 2);
   };
   assert.equal(await p.getByText("記住此裝置").count(), 0);
-  assert(
-    await p.getByRole("button", { name: "編輯", exact: true }).isDisabled(),
-  );
+  const editControl = p.locator("button").filter({ hasText: /^編輯$/ });
+  assert(await editControl.isDisabled());
+  assert(await editControl.isHidden());
   await see(p, "Google 試算表 · 唯讀驗收");
   await p.clock.fastForward(29 * 60000);
   await click(p, "更新");

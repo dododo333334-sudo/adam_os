@@ -566,3 +566,229 @@ nav[aria-label="財務中心"] button:disabled {
   min-width: 0;
   width: 100%;
 }
+
+/* Progressive disclosure for the six finance views */
+.finance .finHeading {
+  margin-bottom: 14px;
+}
+.finance .finHeading h1 {
+  font-size: 21px;
+  letter-spacing: -0.4px;
+}
+.finance .finOnline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.finOnline:before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.finance .finConnect {
+  max-width: 440px;
+  margin: 6vh auto 0;
+  display: grid;
+  justify-items: center;
+  padding: 28px 22px;
+  gap: 16px;
+  text-align: center;
+}
+.finConnect > svg {
+  color: var(--accent);
+}
+.finance .finConnect .btn {
+  color: white;
+  background: #116856;
+  width: 100%;
+  border-radius: 14px;
+}
+.finance .finSafety {
+  text-align: center;
+  margin: 22px auto 6px;
+}
+.finance.finRead button[hidden] {
+  display: none;
+}
+.finance .fAsset {
+  padding-bottom: 4px;
+}
+.finance .assetHistory summary,
+.finance .finFold > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  font-size: 15px;
+  font-weight: 600;
+  min-height: 52px;
+}
+.finance .assetHistory summary {
+  font-weight: 500;
+  font-size: 14px;
+  min-height: 44px;
+  color: #e1fff5;
+  border-top: 1px solid #ffffff30;
+}
+.finance .assetHistory summary::-webkit-details-marker,
+.finFold > summary::-webkit-details-marker {
+  display: none;
+}
+.finance .assetHistory[open] {
+  padding-bottom: 12px;
+}
+.finance :is(.assetHistory, .finFold) > summary svg:last-child {
+  margin-left: auto;
+  color: inherit;
+  width: 16px;
+}
+.finance :is(.assetHistory, .finFold)[open] > summary svg:last-child {
+  transform: rotate(90deg);
+}
+.finance .finFold > summary {
+  padding-inline: 18px;
+}
+.finance .finFold > .fc {
+  box-shadow: none;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding-top: 0;
+}
+.finance .finFold > .fc > .bar:first-child h2 {
+  display: none;
+}
+.finance .finFold > .fc > .bar:first-child {
+  min-height: 0;
+  justify-content: end;
+}
+.finance .finTasks {
+  padding: 17px 18px 6px;
+}
+.finance .finTasks h2 {
+  margin-bottom: 8px;
+}
+.finance .finTasks :is(button, summary) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  list-style: none;
+  width: 100%;
+  justify-content: start;
+  text-align: left;
+  min-height: 48px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  font-weight: 500;
+  color: var(--ink);
+  padding: 8px 0;
+}
+.finTasks b {
+  margin-left: auto;
+  color: var(--accent);
+  font-weight: 600;
+}
+.finTasks :is(button, summary) > svg {
+  margin-left: auto;
+  color: var(--quiet);
+}
+.finTasks :is(button, summary) b + svg {
+  margin-left: 0;
+}
+.finance .finCash {
+  padding: 15px 16px;
+}
+.finance .finCash .panel {
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  background: none;
+  border-radius: 0;
+}
+.finance .finCash .fSavings {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding: 12px 0 0;
+}
+.finance .finCash .panel:last-child {
+  text-align: end;
+}
+.finCash .panel:last-child span {
+  justify-content: end;
+}
+.finCash .panel:nth-child(2) span {
+  justify-content: center;
+}
+.finCash .panel:nth-child(2) {
+  text-align: center;
+}
+.finance .fAsset .bar:nth-child(2) {
+  gap: 5px;
+  grid-template-columns: 1.1fr 1fr;
+}
+.finance .fAsset .bar:nth-child(2) > * {
+  min-width: 0;
+}
+.finance .fAsset .bar:nth-child(2) b {
+  font-size: clamp(15px, 4.4vw, 20px);
+}
+.finance .reviewHero {
+  padding: 18px;
+}
+.finance .reviewHero h2 {
+  margin: 8px 0;
+  font-size: 20px;
+}
+.finance .reviewHero .fMeter {
+  margin: 10px 0 4px;
+}
+.finance .reviewHero button {
+  margin: 4px 0 -8px;
+}
+.finance .reviewLine {
+  min-height: 44px;
+}
+.finance .reviewHero + .pfTabs {
+  margin-top: 14px;
+}
+.finance .pfTabs {
+  margin-top: 0;
+}
+.finance .finFold summary:focus-visible,
+.finance .assetHistory summary:focus-visible {
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .finance :is(.assetHistory, .finFold) > summary svg:last-child {
+    transition: transform 0.16s ease;
+  }
+}
+
+.finTasks summary::-webkit-details-marker {
+  display: none;
+}
+.finTasks details[open] summary svg {
+  transform: rotate(90deg);
+}
+.finance .finTasks details p {
+  margin-bottom: 10px;
+}
+.finance .finTasks details button {
+  color: var(--accent);
+}
+
+@media (max-width: 799px) {
+  .finHome > .fStack {
+    display: contents;
+  }
+  .finHome .finCash,
+  .finHome .finFold {
+    order: 1;
+  }
+  .finHome > .fStack:last-child > .fc {
+    order: 2;
+  }
+}

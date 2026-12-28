@@ -1,3 +1,4 @@
+import { match, type Receipt } from "./review";
 import { sandbox } from "./client";
 import { useState, type ReactNode } from "react";
 import {
@@ -61,6 +62,23 @@ export function Card({
       </div>
       {children}
     </section>
+  );
+}
+export function Fold({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="panel finFold">
+      <summary>
+        {label}
+        <ChevronRight size={18} />
+      </summary>
+      {children}
+    </details>
   );
 }
 export function Meter({
@@ -142,74 +160,85 @@ function Asset({ d, s, money }: Props) {
       </div>
       {numbers.length ? (
         <>
-          <div className="fSpark">
-            <svg viewBox="0 0 320 84" preserveAspectRatio="none" aria-hidden>
-              <defs>
-                <linearGradient id="assetFade" x2="0" y2="1">
-                  <stop stopColor="#64efc8" stopOpacity=".45" />
-                  <stop offset="1" stopColor="#64efc8" stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              {values.map(
-                (x, i) =>
-                  x?.net != null && (
-                    <g key={i}>
-                      {i > 0 && values[i - 1]?.net != null && (
-                        <>
-                          <polygon
-                            points={
-                              at(i - 1) +
-                              " " +
-                              at(i) +
-                              " " +
-                              (i * 28 + 6) +
-                              ",84 " +
-                              (i * 28 - 22) +
-                              ",84"
-                            }
-                            fill="url(#assetFade)"
-                          />
-                          <polyline
-                            points={at(i - 1) + " " + at(i)}
-                            stroke="#8af3d3"
-                            strokeWidth="2.6"
-                            strokeLinecap="round"
-                          />
-                        </>
-                      )}
-                      <circle
-                        cx={i * 28 + 6}
-                        cy={at(i).split(",")[1]}
-                        r={index === i ? 4 : 2}
-                        fill="white"
-                      />
-                    </g>
-                  ),
-              )}
-            </svg>
-            {s.history
-              .slice()
-              .reverse()
-              .map((x, i) => (
-                <button
-                  key={x.month}
-                  aria-label={x.month + " 資產"}
-                  aria-pressed={index === i}
-                  onClick={() => pick(i)}
-                >
-                  {+x.month.slice(-2)}
-                </button>
-              ))}
-          </div>
-          <div className="bar">
-            <span>近 12 個月</span>
-            <span>
-              {s.history[11 - index].month} ·{" "}
-              {numbers.length === 12 && item?.available != null
-                ? "新台幣"
-                : "部分資料不足"}
-            </span>
-          </div>
+          <details
+            className="assetHistory"
+            onToggle={(e) => {
+              if (!e.currentTarget.open) pick(11);
+            }}
+          >
+            <summary>
+              <TrendingUp size={16} />近 12 個月趨勢
+              <ChevronRight size={16} />
+            </summary>
+            <div className="fSpark">
+              <svg viewBox="0 0 320 84" preserveAspectRatio="none" aria-hidden>
+                <defs>
+                  <linearGradient id="assetFade" x2="0" y2="1">
+                    <stop stopColor="#64efc8" stopOpacity=".45" />
+                    <stop offset="1" stopColor="#64efc8" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                {values.map(
+                  (x, i) =>
+                    x?.net != null && (
+                      <g key={i}>
+                        {i > 0 && values[i - 1]?.net != null && (
+                          <>
+                            <polygon
+                              points={
+                                at(i - 1) +
+                                " " +
+                                at(i) +
+                                " " +
+                                (i * 28 + 6) +
+                                ",84 " +
+                                (i * 28 - 22) +
+                                ",84"
+                              }
+                              fill="url(#assetFade)"
+                            />
+                            <polyline
+                              points={at(i - 1) + " " + at(i)}
+                              stroke="#8af3d3"
+                              strokeWidth="2.6"
+                              strokeLinecap="round"
+                            />
+                          </>
+                        )}
+                        <circle
+                          cx={i * 28 + 6}
+                          cy={at(i).split(",")[1]}
+                          r={index === i ? 4 : 2}
+                          fill="white"
+                        />
+                      </g>
+                    ),
+                )}
+              </svg>
+              {s.history
+                .slice()
+                .reverse()
+                .map((x, i) => (
+                  <button
+                    key={x.month}
+                    aria-label={x.month + " 資產"}
+                    aria-pressed={index === i}
+                    onClick={() => pick(i)}
+                  >
+                    {+x.month.slice(-2)}
+                  </button>
+                ))}
+            </div>
+            <div className="bar">
+              <span>點月份查看</span>
+              <span>
+                {s.history[11 - index].month} ·{" "}
+                {numbers.length === 12 && item?.available != null
+                  ? "新台幣"
+                  : "部分資料不足"}
+              </span>
+            </div>
+          </details>
         </>
       ) : (
         <div className="mt-3">資產趨勢資料不足</div>
@@ -227,6 +256,7 @@ function Goals({ p, full = false }: { p: Props; full?: boolean }) {
       action={
         full ? (
           <button
+            hidden={!sandbox}
             disabled={!sandbox || hidden || !active}
             onClick={() => edit({ type: "goal" })}
           >
@@ -261,6 +291,7 @@ function Goals({ p, full = false }: { p: Props; full?: boolean }) {
                 {full && (
                   <button
                     aria-label={"編輯" + g.name}
+                    hidden={!sandbox}
                     disabled={!sandbox || hidden}
                     onClick={() => edit({ type: "goal", goal: g })}
                   >
@@ -304,11 +335,22 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
   return (
     <Card
       icon={<Wallet />}
-      title={full ? "總預算" : "預算執行"}
+      title={
+        full
+          ? "總預算"
+          : t.left === null
+            ? "本月預算"
+            : t.left < 0
+              ? "本月超支"
+              : s.now === d.month
+                ? "本月還能花"
+                : "剩餘預算"
+      }
       extra={full ? "fTint" : ""}
       action={
         full ? (
           <button
+            hidden={!sandbox}
             disabled={
               !sandbox ||
               hidden ||
@@ -332,8 +374,18 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
           {t.left === null ? money(t.amount) : money(Math.abs(t.left))}
         </strong>
         <b>
-          {t.left === null ? "預算額度" : t.left < 0 ? "超支" : "剩餘"} · 已用{" "}
-          {percent(t.rate)}
+          {!full &&
+          t.perDay !== null &&
+          d.month === s.now &&
+          t.left !== null &&
+          t.left >= 0
+            ? "每天 " + money(t.perDay)
+            : (full
+                ? (t.left === null ? "額度" : t.left < 0 ? "超支" : "剩餘") +
+                  " · "
+                : "") +
+              "已用 " +
+              percent(t.rate)}
         </b>
       </div>
       <Meter rate={t.rate} />
@@ -354,98 +406,117 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
             </div>
           </div>
           {cap && (
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              <small>基本額 {money(cap.base)}</small>
-              <small>每出勤日 {money(cap.daily)}</small>
-              <small>本月調整 {money(cap.adjustment)}</small>
-              {t.delta !== 0 && <small>帳本調整 {money(t.delta)}</small>}
-            </div>
+            <details>
+              <summary>預算怎麼算</summary>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                <small>基本額 {money(cap.base)}</small>
+                <small>每出勤日 {money(cap.daily)}</small>
+                <small>本月調整 {money(cap.adjustment)}</small>
+                {t.delta !== 0 && <small>帳本調整 {money(t.delta)}</small>}
+              </div>
+            </details>
           )}
         </>
       )}
-      <div className="bar fFoot">
-        <small>實際出勤</small>
-        <span>{config.days === null ? "缺少資料" : config.days + " 天"}</span>
-      </div>
+      {full && (
+        <div className="bar fFoot">
+          <small>實際出勤</small>
+          <span>{config.days === null ? "缺少資料" : config.days + " 天"}</span>
+        </div>
+      )}{" "}
     </Card>
   );
 }
-export function Overview(p: Props) {
+export function Overview(
+  p: Props & { payments: Receipt[]; transactions: () => void },
+) {
   const { s, money, go, d } = p;
   const c = s.current;
+  const pending = p.payments.filter(
+    (x) =>
+      x.day.startsWith(d.month) &&
+      match(x, p.payments, d.transactions ?? []) !== "已核對",
+  ).length;
+  const cards = d.month === s.now ? cardReminders(d.portfolio, d.accounts) : [];
+  const alerts = s.alerts.length + s.suggestions.length;
   return (
-    <div className="fGrid">
+    <div className="fGrid finHome">
       <div className="fStack">
         <Asset {...p} />
-        <div className="fTiles">
-          {(
-            [
-              ["收入", c.income, ArrowDownLeft],
-              ["支出", c.spent, ArrowUpRight],
-              ["結餘", c.net, Scale],
-            ] as const
-          ).map(([name, n, Icon]) => (
-            <div className="panel" key={String(name)}>
-              <span>
-                <Icon />
-                {name}
-              </span>
-              <b>
-                {money(c.rows.length ? Number(n) : null).replace("NT$ ", "$")}
-              </b>
-            </div>
-          ))}
-        </div>
-        <div className="bar fSavings">
-          <span>本月儲蓄率</span>
-          <b>{percent(c.rate)}</b>
-        </div>
         <Summary p={p} />
-        <details className="panel px-4">
-          <summary>財務目標與進度</summary>
+        <section className="panel finCash">
+          <div className="fTiles">
+            {(
+              [
+                ["收入", c.income, ArrowDownLeft],
+                ["支出", c.spent, ArrowUpRight],
+                ["結餘", c.net, Scale],
+              ] as const
+            ).map(([name, n, Icon]) => (
+              <div className="panel" key={String(name)}>
+                <span>
+                  <Icon />
+                  {name}
+                </span>
+                <b>
+                  {money(c.rows.length ? Number(n) : null).replace("NT$ ", "$")}
+                </b>
+              </div>
+            ))}
+          </div>
+          <div className="bar fSavings">
+            <span>本月儲蓄率</span>
+            <b>{percent(c.rate)}</b>
+          </div>
+        </section>
+        <Fold label="財務目標與進度">
           <Goals p={p} />
-        </details>
+        </Fold>
       </div>
       <div className="fStack">
-        <Card
-          title="待處理事項"
-          icon={<Bell />}
-          action={
-            <button onClick={() => go(1)}>
-              檢視分析
-              <ChevronRight />
-            </button>
-          }
-        >
-          {d.month === s.now &&
-            cardReminders(d.portfolio, d.accounts).map((msg) => (
-              <p className="pfAlert" key={msg}>
-                <Bell />
+        {(pending > 0 || cards.length > 0 || alerts > 0) && (
+          <section className="panel finTasks">
+            <h2>
+              <Bell />
+              待處理
+            </h2>
+            {cards.map((msg) => (
+              <button key={msg} onClick={() => go(3)}>
                 {msg}
-              </p>
+                <ChevronRight />
+              </button>
             ))}
-          {!c.rows.length ? (
-            <p>該月交易資料不足</p>
-          ) : (
-            <details>
-              <summary>
-                {s.alerts.length} 項提醒 · {s.suggestions.length}{" "}
-                筆固定支出待確認
-              </summary>
-              {s.alerts.map((x) => (
-                <p key={x}>{x}</p>
-              ))}
-              {s.suggestions.map((x) => (
-                <p key={x.category + x.item}>{x.item}</p>
-              ))}
-            </details>
-          )}
-        </Card>
+            {pending > 0 && (
+              <button onClick={() => go(4)}>
+                待核對付款<b>{pending} 筆</b>
+                <ChevronRight />
+              </button>
+            )}
+            {alerts > 0 && (
+              <details>
+                <summary>
+                  消費提醒<b>{alerts} 項</b>
+                  <ChevronRight size={18} />
+                </summary>
+                {s.alerts.map((msg) => (
+                  <p key={msg}>{msg}</p>
+                ))}
+                {s.suggestions.map((x) => (
+                  <p key={x.category + x.item}>{x.item} · 疑似固定支出</p>
+                ))}
+                <button onClick={() => go(1)}>
+                  檢視消費分析
+                  <ChevronRight />
+                </button>
+              </details>
+            )}
+          </section>
+        )}
         <Card
           title="近期交易"
           icon={<ReceiptText />}
           action={
-            <button onClick={() => go(1)}>
+            <button onClick={p.transactions}>
               全部
               <ChevronRight />
             </button>
@@ -716,7 +787,8 @@ function Calendar({
     </Card>
   );
 }
-export function Analysis(p: Props) {
+export function Analysis(p: Props & { startSearch: boolean }) {
+  const [showSearch, setSearch] = useState(p.startSearch);
   const { s, d, edit, hidden, money } = p;
   const [category, pick] = useState(""),
     [day, setDay] = useState(""),
@@ -737,99 +809,135 @@ export function Analysis(p: Props) {
         .includes(q.trim().toLowerCase()),
   );
   return (
-    <div className="fGrid">
-      <div className="fStack">
-        <Ring key={category} p={p} category={category} pick={pick} />
-        <Trends p={p} />
-        <Card title="固定支出" icon={<Repeat2 />}>
-          {!d.fixed ? (
-            <p>固定支出未連線</p>
-          ) : (
-            <>
-              {d.fixed.map((x) => (
-                <div className="bar fFoot" key={x.id}>
-                  {x.item}
-                  <b>{money(x.amount)} · 已確認</b>
-                </div>
-              ))}
-              {s.suggestions.map((x) => (
-                <div className="bar" key={x.category + x.item}>
-                  <span>
-                    {x.item}
-                    <small>{money(x.amount)} · 疑似每月扣款</small>
-                  </span>
-                  <button
-                    disabled={!sandbox || hidden}
-                    onClick={() => edit({ type: "fixed", fixed: x })}
-                  >
-                    確認建立
-                  </button>
-                </div>
-              ))}
-              {!d.fixed.length && !s.suggestions.length && (
-                <p>沒有可確認的固定支出</p>
-              )}
-            </>
-          )}
-        </Card>
-        <Card title="消費提醒" icon={<Bell />}>
-          {s.alerts.length ? (
-            s.alerts.map((x) => <p key={x}>{x}</p>)
-          ) : (
-            <p>{rows.length ? "未發現異常" : "資料不足"}</p>
-          )}
-        </Card>
+    <>
+      <div className="pfTabs" role="group" aria-label="分析內容">
+        <button aria-pressed={!showSearch} onClick={() => setSearch(false)}>
+          消費概況
+        </button>
+        <button aria-pressed={showSearch} onClick={() => setSearch(true)}>
+          交易查詢
+        </button>
       </div>
-      <div className="fStack">
-        <Calendar p={p} day={day} setDay={setDay} />
-        <Card
-          title={"交易 · " + found.length + " 筆"}
-          icon={<ListFilter />}
-          action={
-            <button
-              onClick={() => {
-                setDay("");
-                pick("");
-                choose("");
-                filter("");
-                search("");
-              }}
-            >
-              清除篩選
-            </button>
-          }
-        >
-          <input
-            type="search"
-            placeholder="搜尋項目、分類或帳戶"
-            aria-label="搜尋交易"
-            value={q}
-            onChange={(e) => search(e.target.value)}
-          />
-          <div className="flex gap-1">
-            {(["category", "kind", "account"] as const).map((k, i) => (
-              <select
-                key={k}
-                aria-label={["分類", "收支", "帳戶"][i]}
-                value={[category, kind, account][i]}
-                onChange={(e) => [pick, filter, choose][i](e.target.value)}
-              >
-                <option value="">全部{["分類", "收支", "帳戶"][i]}</option>
-                {[...new Set(rows.map((t) => t[k]))].map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            ))}
+      {!showSearch ? (
+        <div className="fGrid">
+          <div className="fStack">
+            <Ring key={category} p={p} category={category} pick={pick} />
+            {category && (
+              <button onClick={() => setSearch(true)}>
+                查看「{category}」交易
+                <ChevronRight />
+              </button>
+            )}
           </div>
-          {day && <p>{day}</p>}
-          <Transactions rows={found.slice(0, count)} money={money} />
-          {!found.length && <p>{d.transactions ? "查無交易" : "明細未連線"}</p>}
-          {found.length > count && (
-            <button onClick={() => more(count + 20)}>載入更多</button>
-          )}
-        </Card>
-      </div>
-    </div>
+          <div className="fStack">
+            <Card title="固定支出" icon={<Repeat2 />}>
+              {!d.fixed ? (
+                <p>固定支出未連線</p>
+              ) : (
+                <>
+                  {d.fixed.map((x) => (
+                    <div className="bar fFoot" key={x.id}>
+                      {x.item}
+                      <b>{money(x.amount)} · 已確認</b>
+                    </div>
+                  ))}
+                  {s.suggestions.map((x) => (
+                    <div className="bar" key={x.category + x.item}>
+                      <span>
+                        {x.item}
+                        <small>{money(x.amount)} · 疑似每月扣款</small>
+                      </span>
+                      <button
+                        hidden={!sandbox}
+                        disabled={!sandbox || hidden}
+                        onClick={() => edit({ type: "fixed", fixed: x })}
+                      >
+                        確認建立
+                      </button>
+                    </div>
+                  ))}
+                  {!d.fixed.length && !s.suggestions.length && (
+                    <p>沒有可確認的固定支出</p>
+                  )}
+                </>
+              )}
+            </Card>
+            <Card title="消費提醒" icon={<Bell />}>
+              {s.alerts.length ? (
+                s.alerts.map((x) => <p key={x}>{x}</p>)
+              ) : (
+                <p>{rows.length ? "未發現異常" : "資料不足"}</p>
+              )}
+            </Card>
+
+            <Fold label="收支與儲蓄趨勢">
+              <Trends p={p} />
+            </Fold>
+          </div>
+        </div>
+      ) : (
+        <div className="fGrid">
+          <Fold label={day ? "篩選日期 · " + day : "按日期查看"}>
+            <Calendar p={p} day={day} setDay={setDay} />
+          </Fold>
+          <Card
+            title={"交易 · " + found.length + " 筆"}
+            icon={<ListFilter />}
+            action={
+              <button
+                onClick={() => {
+                  setDay("");
+                  pick("");
+                  choose("");
+                  filter("");
+                  search("");
+                }}
+              >
+                清除篩選
+              </button>
+            }
+          >
+            <input
+              type="search"
+              placeholder="搜尋項目、分類或帳戶"
+              aria-label="搜尋交易"
+              value={q}
+              onChange={(e) => search(e.target.value)}
+            />
+            <details>
+              <summary>
+                {category || kind || account
+                  ? [category, kind, account].filter(Boolean).join(" · ")
+                  : "更多篩選"}
+              </summary>
+              <div className="flex gap-1">
+                {(["category", "kind", "account"] as const).map((k, i) => (
+                  <select
+                    key={k}
+                    aria-label={["分類", "收支", "帳戶"][i]}
+                    value={[category, kind, account][i]}
+                    onChange={(e) => [pick, filter, choose][i](e.target.value)}
+                  >
+                    <option value="">全部{["分類", "收支", "帳戶"][i]}</option>
+                    {[...new Set(rows.map((t) => t[k]))].map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
+                ))}
+              </div>
+            </details>
+            {day && <p>{day}</p>}
+            <Transactions rows={found.slice(0, count)} money={money} />
+            {!found.length && (
+              <p>{d.transactions ? "查無交易" : "明細未連線"}</p>
+            )}
+            {found.length > count && (
+              <button onClick={() => more(count + 20)}>載入更多</button>
+            )}
+          </Card>
+        </div>
+      )}
+    </>
   );
 }
 export function Planning(p: Props) {
@@ -850,6 +958,7 @@ export function Planning(p: Props) {
           icon={<ChartPie />}
           action={
             <button
+              hidden={!sandbox}
               disabled={!sandbox || locked}
               onClick={() => edit({ type: "cap" })}
             >
@@ -869,6 +978,7 @@ export function Planning(p: Props) {
                   <span>{cap ? percent(t.rate) : "未設定"}</span>
                   <button
                     aria-label={"編輯" + name}
+                    hidden={!sandbox}
                     disabled={!sandbox || locked}
                     onClick={() => edit({ type: "cap", category: name, cap })}
                   >
@@ -899,27 +1009,29 @@ export function Planning(p: Props) {
       </div>
       <div className="fStack">
         <Goals p={p} full />
-        <Card title="歷史預算比較" icon={<CalendarDays />}>
-          <small>月份 · 已用 / 額度 · 使用率</small>
-          {d.months.map((m, i) => {
-            const b = budget(
-              m.limits.find((l) => !l.category),
-              s.history[i].rows,
-            );
-            return (
-              <div key={m.month} className="fBlock">
-                <div className="bar">
-                  <span>{m.month}</span>
-                  <small>
-                    {money(b.used)} / {money(b.amount)}
-                  </small>
-                  <b>{percent(b.rate)}</b>
+        <Fold label="歷史預算比較">
+          <Card title="歷史預算比較" icon={<CalendarDays />}>
+            <small>月份 · 已用 / 額度 · 使用率</small>
+            {d.months.map((m, i) => {
+              const b = budget(
+                m.limits.find((l) => !l.category),
+                s.history[i].rows,
+              );
+              return (
+                <div key={m.month} className="fBlock">
+                  <div className="bar">
+                    <span>{m.month}</span>
+                    <small>
+                      {money(b.used)} / {money(b.amount)}
+                    </small>
+                    <b>{percent(b.rate)}</b>
+                  </div>
+                  {b.rate !== null && <Meter rate={b.rate} />}
                 </div>
-                {b.rate !== null && <Meter rate={b.rate} />}
-              </div>
-            );
-          })}
-        </Card>
+              );
+            })}
+          </Card>
+        </Fold>
       </div>
     </div>
   );
