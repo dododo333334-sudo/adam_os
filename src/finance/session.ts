@@ -1,3 +1,4 @@
+import { clearGoogle, checkGoogle } from "./oauth";
 // A single unlocked window per document. Never serialize or broadcast the key.
 const lifetime = 30 * 60 * 1000;
 let key = "",
@@ -10,6 +11,7 @@ const channel =
     ? new BroadcastChannel("adam-os.finance.lock")
     : null;
 export function lock(reason = "已鎖定", notify = false) {
+  clearGoogle();
   key = "";
   window.clearTimeout(timer);
   events.dispatchEvent(new CustomEvent("lock", { detail: reason }));
@@ -30,6 +32,7 @@ export function sessionKey() {
     )
       lock("已逾 30 分鐘，請重新解鎖");
   }
+  checkGoogle();
   return key;
 }
 export function startSession(value: string) {

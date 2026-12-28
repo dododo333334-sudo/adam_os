@@ -1,4 +1,4 @@
-// Standalone V8 project. Only doPost accepts external requests.
+// Shared V8 sources for editor setup and local simulation. Never deploy this file.
 const budgetColumns = [
   "設定 ID",
   "生效月份",
@@ -24,31 +24,7 @@ function fields_(object, names) {
     names.every((k) => Object.prototype.hasOwnProperty.call(object, k))
   );
 }
-function doPost(e) {
-  let response;
-  try {
-    const body = e.postData.contents;
-    require_(body.length < 4096);
-    response = handle_(JSON.parse(body));
-  } catch (error) {
-    const known = [
-      "invalid",
-      "unauthorized",
-      "missing",
-      "schema",
-      "marker",
-      "conflict",
-      "busy",
-    ];
-    response = {
-      error: known.includes(error.message) ? error.message : "unavailable",
-    };
-  }
-  return ContentService.createTextOutput(JSON.stringify(response)).setMimeType(
-    ContentService.MimeType.JSON,
-  );
-}
-// Only these operations are exposed by doPost. Never accept an identity or role from JSON.
+// Only the read allowlist is included in the API executable.
 const financeReads = ["month", "dashboard"];
 const financeWrites = [
   "saveBudget",
@@ -85,9 +61,7 @@ function authorize_(q) {
   const p = ownerProperties_();
   const actions = [...financeReads, ...financeWrites];
   const granted =
-    p.FINANCE_ACTIONS === undefined
-      ? actions
-      : p.FINANCE_ACTIONS.split(",").map((name) => name.trim());
+    (p.FINANCE_ACTIONS || "").split(",").map((name) => name.trim());
   require_(
     q &&
       actions.includes(q.action) &&

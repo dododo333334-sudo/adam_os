@@ -35,6 +35,12 @@ import {
   forget,
 } from "./device";
 import { sessionKey, startSession, onLock, lock } from "./session";
+import {
+  authorizeGoogle,
+  prepareGoogle,
+  expiredMessage,
+  clearGoogle,
+} from "./oauth";
 import "./finance.css";
 
 export function Finance({
@@ -57,6 +63,8 @@ export function Finance({
     [hidden, mask] = useState(false);
   const [status, set] = useState(configured ? "尚未連線" : "尚未設定連線");
   const [data, show] = useState<Dashboard | null>(null);
+  const [sdk, setSdk] = useState<"loading" | "ready" | "failed">("loading");
+  const [attempt, retry] = useState(0);
   const active = useRef<AbortController | null>(null);
   const device = useRef<AbortController | null>(null);
   const [saved, remember] = useState(false);
@@ -82,6 +90,46 @@ export function Finance({
     return () => task.abort();
   }
   useEffect(() => {
+    if (!configured) return;
+    let alive = true;
+    prepareGoogle().then(
+      () => {
+        if (alive) setSdk("ready");
+      },
+      () => {
+        if (alive) setSdk("failed");
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [attempt]);
+  async function connectGoogle() {
+    if (sdk === "failed") {
+      setSdk("loading");
+      retry((x) => x + 1);
+      return;
+    }
+    cancel();
+    const task = new AbortController();
+    active.current = task;
+    tell("");
+    set("Google 授權中…");
+    try {
+      await authorizeGoogle(task.signal, () => lock(expiredMessage));
+      if (task.signal.aborted) return;
+      set("等待財務金鑰");
+      open(true);
+    } catch (error) {
+      if (!task.signal.aborted) lock(message(error));
+    }
+  }
+  useEffect(() => {
+    if (!dialog) return;
+    const timer = setTimeout(() => lock("連線逾時，請重新連線。"), 120000);
+    return () => clearTimeout(timer);
+  }, [dialog]);
+  useEffect(() => {
     const stop = onLock((reason) => {
       cancel();
       verify(false);
@@ -98,6 +146,7 @@ export function Finance({
       stop();
       cleanup?.();
       cancel();
+      if (!sessionKey()) clearGoogle();
     };
   }, []);
   async function authorize(create: boolean) {
@@ -143,7 +192,7 @@ export function Finance({
   }
   useEffect(() => {
     setEdit(undefined);
-    open(false);
+    if (dialog) lock("尚未連線");
   }, [tab]);
   async function load(
     value: string,
@@ -165,7 +214,7 @@ export function Finance({
     const request = new AbortController();
     active.current = request;
 
-    set(mutation ? "儲存中…" : "載入中…");
+    set(mutation ? "儲存中…" : fresh ? "金鑰驗證中…" : "載入中…");
     try {
       let warning = "";
       if (mutation) {
@@ -182,7 +231,7 @@ export function Finance({
       }
       if (active.current !== request || (!fresh && sessionKey() !== key))
         return;
-      set("載入中…");
+      if (!fresh) set("載入中…");
       const reply = await fetchDashboard(value, key, request.signal);
       if (active.current !== request || (!fresh && sessionKey() !== key))
         return;
@@ -217,7 +266,8 @@ export function Finance({
     }
   }
   const busy = status.endsWith("…"),
-    connected = !!data || busy;
+    connected = !!data || busy,
+    expired = status === expiredMessage;
   const stats = useMemo(() => data && metrics(data), [data]);
   const props =
     data && stats
@@ -251,8 +301,12 @@ export function Finance({
         )}
         {configured && (
           <button
-            disabled={!month || busy || verifying}
-            onClick={() => (connected ? load(month, sessionKey()) : open(true))}
+            disabled={
+              !month || busy || verifying || (!connected && sdk === "loading")
+            }
+            onClick={() =>
+              connected ? load(month, sessionKey()) : connectGoogle()
+            }
           >
             {connected ? (
               <>
@@ -262,7 +316,7 @@ export function Finance({
             ) : (
               <>
                 <Link2 />
-                連線
+                {expired ? "重新授權" : sdk === "failed" ? "重試載入" : "連線"}
               </>
             )}
           </button>
@@ -304,22 +358,16 @@ export function Finance({
           </button>
         </div>
       </div>
-      {notice && <p role="alert">{notice}</p>}
+      {!dialog && notice && <p role="alert">{notice}</p>}
+      {data && !sandbox && (
+        <p className="financeReadonly">Google 試算表 · 唯讀驗收</p>
+      )}
       {(canEnroll || saved) && (
         <div className="flex flex-wrap gap-3 justify-center">
           {!saved && data && (
             <button disabled={verifying} onClick={() => authorize(true)}>
               <Fingerprint />
               記住此裝置
-            </button>
-          )}
-          {canEnroll && saved && !connected && (
-            <button
-              disabled={verifying || !month}
-              onClick={() => authorize(false)}
-            >
-              <Fingerprint />
-              使用裝置驗證解鎖
             </button>
           )}
           {saved && (
@@ -370,14 +418,20 @@ export function Finance({
           <p>
             {!configured
               ? "請先設定財務專用服務，再連線查看財務資料。"
-              : busy
-                ? "正在核對資料…"
-                : "選擇月份，使用財務金鑰連線。"}
+              : sdk === "failed"
+                ? "無法載入 Google 授權服務，請檢查網路後重試。"
+                : sdk === "loading"
+                  ? "準備 Google 授權服務…"
+                  : busy
+                    ? "請稍候，完成驗證後會自動更新。"
+                    : "選擇月份後按「" +
+                      (expired ? "重新授權" : "連線") +
+                      "」。請使用隔離測試帳號。Google 授權涵蓋電子郵件地址及該帳號可查看的所有試算表。授權後再用財務金鑰或裝置解鎖。"}
           </p>
         </section>
       )}
       <p>
-        {sandbox ? "隔離測試 · 僅供虛構資料編輯" : "財務連線"} · 解鎖後 30
+        {sandbox ? "隔離測試 · 僅供虛構資料編輯" : "唯讀連線"} · 解鎖後 30
         分鐘自動鎖定。重新整理或關閉分頁需重新驗證。
       </p>
       {connected && (
@@ -387,7 +441,18 @@ export function Finance({
         </button>
       )}
       {dialog && (
-        <Sheet title="連線財務資料" close={() => open(false)}>
+        <Sheet title="連線財務資料" close={() => lock("尚未連線")}>
+          {canEnroll && saved && (
+            <Button
+              className="w-full"
+              disabled={verifying}
+              onClick={() => authorize(false)}
+            >
+              <Fingerprint />
+              使用裝置驗證解鎖
+            </Button>
+          )}
+          {notice && <p role="alert">{notice}</p>}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -407,11 +472,13 @@ export function Finance({
                 title="請輸入 64 位小寫十六進位字元"
               />
             </label>
-            <p>連線後即可依權限查詢與儲存。請勿使用健身金鑰。</p>
-            {canEnroll && (
+            <p>
+              已取得 Google 授權。請使用隔離環境的財務金鑰，切勿輸入正式金鑰。
+            </p>
+            {canEnroll && !saved && (
               <p>成功連線後可選「記住此裝置」，下次使用裝置驗證解鎖。</p>
             )}
-            <Button variant="primary" className="w-full">
+            <Button disabled={verifying} variant="primary" className="w-full">
               確認連線
             </Button>
           </form>

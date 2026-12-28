@@ -220,7 +220,7 @@ function loanBalance_(loan, payments) {
   return balance;
 }
 
-// Schedule only by explicit owner configuration. Never called by doPost.
+// Schedule only by explicit owner configuration. Excluded from the API executable.
 function captureMonthEnd() {
   return locked_(() => {
     const props = PropertiesService.getScriptProperties().getProperties();

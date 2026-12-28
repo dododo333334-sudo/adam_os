@@ -15,13 +15,10 @@ print(hashlib.sha256(key.encode("utf-8")).hexdigest())'
 
 ## 每次請求的授權
 
-- 網頁應用程式使用存取者身分，僅限 Google 登入。每次 POST 先檢查 Session.getActiveUser() 與 Session.getEffectiveUser() 的非空信箱均與 FINANCE_USER 完全相符、金鑰摘要吻合、操作在允許清單中。取得指令碼鎖後、存取試算表前再次檢查。請求不可自訂使用者、角色或寫入範圍。
-- FINANCE_ACTIONS 未設定時，指定帳號可使用 `month,dashboard,saveBudget,saveGoal,confirmFixed,saveAccount,saveCard,saveBill,saveLoan,savePayment`。若要縮小權限，填入逗號分隔的子集。空字串不授權任何操作，未知操作無效。網頁首次連線與儲存後更新都需要 dashboard。要立即停用所有請求，移除 FINANCE_KEY_SHA256。第一次驗收依 [Google 驗收指南](GOOGLE-ACCEPTANCE.md) 明確設定查詢清單。
-- 只追加預算、目標、固定支出、帳戶設定、卡片、帳單、貸款與還款紀錄版本。伺服器檢查重送識別及修訂版。封存目標與清除裝置授權需確認，登錄或修改還款也有確認提示，沒有永久刪除帳務的 API。確認視窗用來防止誤觸，後端獨立執行權限檢查。
-- 解鎖後，分頁僅在記憶體持有金鑰，透過 HTTPS POST 本文提交。離開財務畫面清空資料，同一分頁在 30 分鐘內可切回查詢及儲存。讀寫不延長期限。到期、時鐘倒退、重新整理、pagehide、手動鎖定或授權失敗會清除工作階段。回到前景及操作時再次檢查。這是前端鎖定期限，金鑰本身的有效期由後端輪替控制。
-- 手動鎖定、中斷、清除或授權失敗時透過 BroadcastChannel 通知同來源其他分頁鎖定，不傳送金鑰或資料。已送出的寫入可能已完成，連線中斷後請先查詢再操作。
-
-月底排程限擁有者身分，另須明確設定 FINANCE_SNAPSHOT_ENABLED。它不接受網頁請求，也不需存放可登入的金鑰。要停用排程請移除該屬性和對應的觸發條件。[第三階段說明](PORTFOLIO.md)列出前置檢查。
+- Google Identity Services 只在已設定端點的財務畫面載入。由點擊開啟帳號選擇，取得指定範圍的短效權杖。依 [Google 指南](GOOGLE-ACCEPTANCE.md) 檢查實際範圍。只在記憶體使用，不取得 refresh token。逾期或收到 401 後清空畫面，重新授權並以同一把財務金鑰或已註冊裝置解鎖。
+- API 執行檔限定本人。每次 scripts.run 先比對 Session.getActiveUser() 和 Session.getEffectiveUser() 的非空信箱與 FINANCE_USER，再核對金鑰、查詢清單及隔離屬性。沒有任意範圍、任意函式或寫入入口。原寫入程式留在本機測試，模擬寫入沿用同一把金鑰與版本檢查。
+- 金鑰只在 HTTPS 請求本文傳送，權杖只用於 Google API 的 Authorization 標頭。不記錄或匯出請求。離開財務畫面卸載資料，同一分頁在解鎖後 30 分鐘內可切回查詢。到期、時鐘倒退、重新整理、pagehide、手動鎖定或驗證失敗清除工作階段，回到前景和操作時再次檢查。30 分鐘是應用程式的本機鎖定上限，Google 權杖可能更早到期。
+- 手動鎖定、中斷、清除或金鑰驗證失敗透過 BroadcastChannel 通知同來源其他分頁鎖定，不傳送金鑰或資料。中斷不會撤銷 Google 帳號層級的授權。如要撤銷，請確認對同一 Google 專案下其他應用的影響後，在 Google 帳號的第三方連結管理操作。
 
 ## 裝置記憶的開放條件
 
@@ -38,14 +35,14 @@ GitHub Pages 同帳號下不同專案可能共享同一來源與 IndexedDB。Web
 
 ## 測試與實機門檻
 
-依 README 先啟動 3002 的模擬建置。另在終端機執行以下指令，以同一個假端點檢查未設定核准來源的一般建置及單一金鑰寫入。
+依 README 先啟動 3002 的模擬建置。另在終端機執行以下指令，以另一個假部署 ID 檢查未設定核准來源的一般建置與唯讀限制。
 
 ```sh
 normal_dir=$(mktemp -d)
-VITE_FINANCE_ENDPOINT=https://script.google.com/macros/s/financeMock/exec npx vite build --outDir "$normal_dir/adam_os"
+VITE_FINANCE_DEPLOYMENT_ID=isolatedReadOnlyFixture npx vite build --outDir "$normal_dir/adam_os"
 python3 -m http.server 3003 --bind 127.0.0.1 --directory "$normal_dir"
 ```
 
 另執行 `node finance.security.test.mjs`。測試使用臨時隨機金鑰、攔截的網路請求與 Chromium 虛擬驗證器。不得在這些頁面輸入真實金鑰。
 
-正式開放前，還要在隔離 HTTPS 測試來源以虛構資料驗證 iPhone Safari 及主畫面模式的 PRF、取消、裝置密碼替代、背景超時、跨頁鎖定、重新開機、金鑰撤銷、清除網站資料與同步到另一裝置的行為。另須通過 Google 身分和帶憑證的 CORS 驗收。若要求伺服器強制 30 分鐘到期，需再設計伺服器驗證挑戰、短效權杖及撤銷流程，先確認登入方式變更。
+正式開放前，還要在隔離 HTTPS 測試來源以虛構資料驗證 iPhone Safari 及主畫面模式的 PRF、取消、裝置密碼替代、背景超時、跨頁鎖定、重新開機、金鑰撤銷、清除網站資料與同步到另一裝置的行為。另須通過 Google 身分、scripts.run 跨來源授權及實際 Sheets 讀取驗收。若要求伺服器強制 30 分鐘到期，需再設計伺服器驗證挑戰、短效權杖及撤銷流程，先確認登入方式變更。

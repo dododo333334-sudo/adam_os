@@ -1,3 +1,13 @@
+import {
+  mockGoogle,
+  command,
+  operation,
+  token,
+  readId,
+  mockId,
+  runURL,
+  scope,
+} from "./finance.fixture.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -22,9 +32,19 @@ async function page(port, context) {
     (await browser.newContext({ viewport: { width: 390, height: 844 } }));
   const p = await ctx.newPage();
   p.setDefaultTimeout(5000);
-  await p.route("https://script.google.com/**", async (route) => {
+  await mockGoogle(p);
+  await p.route("https://script.googleapis.com/**", async (route) => {
     const req = route.request(),
-      q = req.postDataJSON();
+      q = command(req.postDataJSON());
+    assert.equal(req.url(), runURL(port === 3002 ? mockId : readId));
+    assert(req.headers().authorization === "Bearer " + token);
+    const failure = await p.evaluate(() => window.apiMode);
+    if (failure === "expired" || failure === "permission")
+      return route.fulfill({
+        status: failure === "expired" ? 401 : 403,
+        json: {},
+        headers: { "Access-Control-Allow-Origin": "*" },
+      });
     assert.equal(req.method(), "POST");
     assert(["dashboard", "saveBudget"].includes(q.action));
     assert(q.key === key);
@@ -55,7 +75,7 @@ async function page(port, context) {
             })),
           };
     await route.fulfill({
-      json,
+      json: operation(json),
       headers: {
         "Access-Control-Allow-Origin": "http://localhost:" + port,
         "Access-Control-Allow-Credentials": "true",
@@ -84,7 +104,81 @@ async function authenticator(p, prf) {
   });
 }
 try {
+  const offline = await browser.newPage({
+    viewport: { width: 360, height: 800 },
+  });
+  await offline.route("https://accounts.google.com/gsi/client", (route) =>
+    route.abort(),
+  );
+  await offline.goto(url(3003));
+  await see(offline, "無法載入 Google 授權服務，請檢查網路後重試。");
+  await mockGoogle(offline);
+  await click(offline, "重試載入");
+  await click(offline, "連線");
+  await see(offline, "等待財務金鑰");
+  await offline.close();
   const p = await page(3003);
+  const grant = (mode) =>
+    p.evaluate((x) => {
+      window.grantMode = x;
+    }, mode);
+  for (const [mode, text] of [
+    ["closed", "已取消 Google 授權。"],
+    ["blocked", "無法開啟 Google 授權，請確認網路及彈出式視窗設定。"],
+    ["denied", "已取消 Google 授權。"],
+    ["partial", "Google 授權範圍不符，請確認僅授予試算表唯讀與電子郵件權限。"],
+    ["broad", "Google 授權範圍不符，請確認僅授予試算表唯讀與電子郵件權限。"],
+  ]) {
+    await grant(mode);
+    await click(p, "連線");
+    await see(p, text);
+    assert.equal(await p.locator("input[type=password]").count(), 0);
+  }
+  await grant("pending");
+  await click(p, "連線");
+  await see(p, "Google 授權中…");
+  await click(p, "鎖定");
+  await p.evaluate(() => window.completeGrant());
+  assert.equal(await p.locator("input[type=password]").count(), 0);
+  assert.equal(calls, 0);
+  await grant("short");
+  await connect(p);
+  const options = await p.evaluate(() => window.grantOptions);
+  assert.equal(options.scopes, scope);
+  assert.equal(options.include, false);
+  assert(options.id.startsWith("414265001015-"));
+  assert(
+    await p.evaluate(
+      ([token, key]) =>
+        ![
+          location.href,
+          JSON.stringify(localStorage),
+          JSON.stringify(sessionStorage),
+          document.cookie,
+        ].some((v) => v.includes(token) || v.includes(key)),
+      [token, key],
+    ),
+  );
+  await p.clock.fastForward(5100);
+  await see(p, "Google 授權已過期，請重新授權。");
+  assert.equal(await p.locator(".fAsset").count(), 0);
+  await grant("ok");
+  await click(p, "重新授權");
+  await p.locator("input[type=password]").fill(key);
+  await click(p, "確認連線");
+  await see(p, "已連線");
+  await p.evaluate(() => (window.apiMode = "expired"));
+  await click(p, "更新");
+  await see(p, "Google 授權已過期，請重新授權。");
+  await p.evaluate(() => (window.apiMode = "permission"));
+  await click(p, "重新授權");
+  await p.locator("input[type=password]").fill(key);
+  await click(p, "確認連線");
+  await see(p, "沒有查詢權限，請核對 Google 帳號與財務服務設定。");
+  await p.evaluate(() => (window.apiMode = "ok"));
+  console.log(
+    "GIS popup failure, denial, cancellation, stale callback, scope restriction, expiry, reauthorization and 401/403 OK",
+  );
   await connect(p);
   await click(p, "預算");
   const save = async (page) => {
@@ -97,7 +191,10 @@ try {
     assert.equal(calls, before + 2);
   };
   assert.equal(await p.getByText("記住此裝置").count(), 0);
-  await save(p);
+  assert(
+    await p.getByRole("button", { name: "編輯", exact: true }).isDisabled(),
+  );
+  await see(p, "Google 試算表 · 唯讀驗收");
   await p.clock.fastForward(29 * 60000);
   await click(p, "更新");
   await see(p, "已連線");
@@ -124,6 +221,7 @@ try {
   await click(test, "記住此裝置");
   await see(test, "清除裝置授權");
   await test.reload();
+  await click(test, "連線");
   await see(test, "使用裝置驗證解鎖");
   await click(test, "使用裝置驗證解鎖");
   await see(test, "已連線");
@@ -162,14 +260,17 @@ try {
     96,
   ]);
   blocked = true;
+  await click(test, "連線");
   await click(test, "使用裝置驗證解鎖");
   await see(test, "身分或金鑰驗證失敗，請重新連線。");
   blocked = false;
   await inspect(true);
   const before = calls;
+  await click(test, "連線");
   await click(test, "使用裝置驗證解鎖");
   await test.getByRole("alert").waitFor();
   assert.equal(calls, before);
+  await test.keyboard.press("Escape");
   test.once("dialog", (d) => d.dismiss());
   await click(test, "清除裝置授權");
   assert(await inspect(false));

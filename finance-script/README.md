@@ -1,10 +1,6 @@
 # 財務中心 v1 / v2 · 隔離驗收
 
-這是獨立 V8 Apps Script 專案的原始碼。此階段只在本機使用虛構資料。沒有部署、觸發條件、試算表綁定或正式端點。原記帳、健身與既有自動化維持原狀。
-
-**一把財務金鑰供查詢與儲存。** 每次請求必須同時通過 Google 身分、金鑰與操作權限檢查。支援追加預算、目標、固定支出與[第三階段帳戶管理資料](PORTFOLIO.md)。見[安全性與裝置驗證](SECURITY.md)。
-
-**Google 實際連線仍待驗收。** 請先看 [Google 隔離環境、全部屬性與驗收清單](GOOGLE-ACCEPTANCE.md)。執行 `node finance.connection.test.mjs` 可在本機檢查跨來源請求及轉址，不會連線 Google。
+本版透過 Google OAuth 與 scripts.run 讀取虛構試算表。請先看 [Google 設定、建置與驗收](GOOGLE-ACCEPTANCE.md)。只使用 `node finance-script/execution/build.mjs` 產生的兩個檔案進行隔離部署，原始檔供建置、管理及本機測試。寫入契約保留在本機模擬，不能透過變更屬性啟用。詳見[裝置安全](SECURITY.md)及[帳戶管理](PORTFOLIO.md)。
 
 ## 本機重現
 
@@ -14,10 +10,10 @@ Node 24，先在儲存庫根目錄執行 npm ci、npm run check、npm run lint�
 2. 終端機 B 在 Linux/macOS 執行以下指令，建置獨立的臨時副本。不要把這個副本發布。
    ```sh
    mock=$(mktemp -d)
-   VITE_FINANCE_DEVICE_ORIGIN=http://localhost:3002 VITE_FINANCE_ENDPOINT=https://script.google.com/macros/s/financeMock/exec npx vite build --mode finance-mock --outDir "$mock/adam_os"
+   VITE_FINANCE_DEVICE_ORIGIN=http://localhost:3002 VITE_FINANCE_DEPLOYMENT_ID=financeMock npx vite build --mode finance-mock --outDir "$mock/adam_os"
    python3 -m http.server 3002 --bind 127.0.0.1 --directory "$mock"
    ```
-3. 終端機 C 執行 `FINANCE_BROWSER=1 node finance.test.mjs`。Playwright 攔截 POST 交給同一個 VM。測試端模擬允許跨來源憑證，不代表 Google 會允許。截圖在 shots/，不進 Git。
+3. 終端機 C 執行 `FINANCE_BROWSER=1 node finance.test.mjs`。Playwright 攔截 POST 交給同一個 VM。模擬 GIS 與 scripts.run。另執行 `node finance.connection.test.mjs`，用 Chromium 本機來源檢查 CORS 預檢、回應、轉址與權杖過期。截圖在 shots/，不進 Git。
 4. 依 [SECURITY.md](SECURITY.md) 另啟動 3003 並執行裝置、安全性及一般建置測試。依根目錄 README 執行 npm test 及兩種健身回歸，最後 git diff --check。
 
 ## 資料字典
@@ -38,19 +34,15 @@ Node 24，先在儲存庫根目錄執行 npm ci、npm run check、npm run lint�
 
 ## 介面與寫入邊界
 
-僅 text/plain POST JSON，不接受額外欄位。禁止指定文件、工作表或範圍。每次核對 Google 使用者、允許的操作及同一把財務金鑰。回應由前端 Zod 驗證，逾時 12 秒。
+依 [scripts.run 通訊契約](../API.md#財務中心) 送出 JSON，不接受額外欄位。禁止指定文件、工作表或範圍。每次核對 Google 使用者、允許的操作及同一把財務金鑰。回應由前端 Zod 驗證，逾時 12 秒。
 
 - month 請求欄位為 action、key、month。回應為 version 1、timeZone Asia/Taipei、month、data。data 為 null 或 {days, limits}，limits 每項為 {category, amount, revision}，沿用先前月份時 revision 為 0。
-- saveBudget 另外帶 rule，僅接受 id、scope（總預算或分類）、category、base、daily、adjustment、expected。expected 為該月該範圍的現有修訂版，首次為 0。成功回傳 version、month、id、revision。相同 ID、相同內容的重試回傳原版本，不再寫入。相同 ID 內容不同或舊版本回傳 conflict。網路中斷後以同一 ID 重試。ScriptLock 只涵蓋此獨立專案，其他程式與人工不得編輯新表。
+- 本機模擬的 saveBudget 另外帶 rule，僅接受 id、scope（總預算或分類）、category、base、daily、adjustment、expected。expected 為該月該範圍的現有修訂版，首次為 0。成功回傳 version、month、id、revision。相同 ID、相同內容的重試回傳原版本，不再寫入。相同 ID 內容不同或舊版本回傳 conflict。網路中斷後以同一 ID 重試。ScriptLock 只涵蓋此獨立專案，其他程式與人工不得編輯新表。
 - 失敗僅回 error 代碼。unauthorized、missing、schema、marker、invalid、conflict、busy、unavailable。拒絕授權或斷線時清空畫面，切換月份取消舊請求。寫入內容或版本有誤時重新查詢。財務資料不進入快取或入口備份。金鑰只透過請求本文傳送，勿記錄請求或截圖金鑰。
-
-## 日後經核准的沙盒設定與實機驗收
-
-依 [Google 驗收指南](GOOGLE-ACCEPTANCE.md) 操作。沙盒建立階段需要 Code.gs、Portfolio.gs、sandbox/Sandbox.gs 與 sandbox/appsscript.json。先限定查詢，完成隔離表驗收後移除 Sandbox.gs。Google 實際連線測試要另行取得測試部署授權。若身分、帶憑證的 CORS 或轉址任一項不符，停止上線，不得開放匿名、改用 no-cors 或調整正式試算表。
 
 ## 停用與輪替
 
-只要查詢時，設定 FINANCE_ACTIONS 為 `month,dashboard`。移除此屬性會恢復全部十項 API 權限。緊急停用請移除 FINANCE_KEY_SHA256，或封存此獨立部署。輪替時以全新隨機金鑰的摘要取代舊值，確認舊值被拒後，在各瀏覽器清除裝置授權並重新連線。撤銷無法遠端抹除已顯示的數字，各開啟頁面應手動中斷。不要刪除試算表或操作其他部署。
+正式網頁建置僅允許查詢。隔離執行檔要求設定 FINANCE_ACTIONS 為 `month,dashboard`，缺漏時拒絕。停用請封存獨立測試部署。輪替時在專用隔離專案以全新隨機金鑰的摘要取代舊值，確認舊值被拒後在各瀏覽器清除裝置授權並重新連線。
 
 ## 第二階段資料介面
 

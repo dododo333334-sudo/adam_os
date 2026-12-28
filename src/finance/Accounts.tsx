@@ -1,3 +1,4 @@
+import { sandbox } from "./client";
 import { useState } from "react";
 import {
   Wallet,
@@ -162,7 +163,7 @@ function Balances({ p, d, hidden, money, open, s }: Pane) {
         icon={<Wallet />}
         action={
           <button
-            disabled={hidden || !p.saveAccount}
+            disabled={!sandbox || hidden || !p.saveAccount}
             aria-pressed={manage}
             onClick={() => setManage(!manage)}
           >
@@ -234,7 +235,9 @@ function Cards({ p, d, money, hidden, open }: Pane) {
           信用卡管理
         </h2>
         <button
-          disabled={hidden || !cards || !p.saveAccount || !d.accounts}
+          disabled={
+            !sandbox || hidden || !cards || !p.saveAccount || !d.accounts
+          }
           onClick={() => open({ action: "saveCard" })}
         >
           <Plus />
@@ -267,7 +270,7 @@ function Cards({ p, d, money, hidden, open }: Pane) {
                     {c.name}
                   </h2>
                   <button
-                    disabled={hidden}
+                    disabled={!sandbox || hidden}
                     aria-label={"設定" + c.name}
                     onClick={() => open({ action: "saveCard", old: c })}
                   >
@@ -333,7 +336,7 @@ function Cards({ p, d, money, hidden, open }: Pane) {
                 <div className="bar">
                   <small>帳單月份 {d.month}</small>
                   <button
-                    disabled={hidden || !history}
+                    disabled={!sandbox || hidden || !history}
                     onClick={() =>
                       open({ action: "saveBill", card: c, old: b })
                     }
@@ -439,7 +442,7 @@ function Loans({ p, hidden, money, open }: Pane) {
           貸款管理
         </h2>
         <button
-          disabled={hidden || !p.saveLoan || !p.savePayment}
+          disabled={!sandbox || hidden || !p.saveLoan || !p.savePayment}
           onClick={() => open({ action: "saveLoan" })}
         >
           <Plus />
@@ -462,7 +465,7 @@ function Loans({ p, hidden, money, open }: Pane) {
               action={
                 <button
                   aria-label={"編輯" + l.name}
-                  disabled={hidden || !a}
+                  disabled={!sandbox || hidden || !a}
                   onClick={() => open({ action: "saveLoan", old: l })}
                 >
                   <Pencil />
@@ -510,7 +513,7 @@ function Loans({ p, hidden, money, open }: Pane) {
                   <div className="bar pfTitle">
                     <b>本金變化</b>
                     <button
-                      disabled={hidden || !a.remaining}
+                      disabled={!sandbox || hidden || !a.remaining}
                       onClick={() => open({ action: "savePayment", loan: l })}
                     >
                       <ArrowDownToLine />
@@ -533,7 +536,7 @@ function Loans({ p, hidden, money, open }: Pane) {
                             </small>
                           </span>
                           <button
-                            disabled={hidden}
+                            disabled={!sandbox || hidden}
                             aria-label={"修改還款" + r.date}
                             onClick={() =>
                               open({ action: "savePayment", old: r, loan: l })

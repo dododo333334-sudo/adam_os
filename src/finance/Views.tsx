@@ -1,3 +1,4 @@
+import { sandbox } from "./client";
 import { useState, type ReactNode } from "react";
 import {
   ArrowDownLeft,
@@ -226,7 +227,7 @@ function Goals({ p, full = false }: { p: Props; full?: boolean }) {
       action={
         full ? (
           <button
-            disabled={hidden || !active}
+            disabled={!sandbox || hidden || !active}
             onClick={() => edit({ type: "goal" })}
           >
             <Plus />
@@ -260,7 +261,7 @@ function Goals({ p, full = false }: { p: Props; full?: boolean }) {
                 {full && (
                   <button
                     aria-label={"編輯" + g.name}
-                    disabled={hidden}
+                    disabled={!sandbox || hidden}
                     onClick={() => edit({ type: "goal", goal: g })}
                   >
                     <Pencil />
@@ -308,7 +309,11 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
       action={
         full ? (
           <button
-            disabled={hidden || d.issues.some((i) => i.startsWith("預算設定"))}
+            disabled={
+              !sandbox ||
+              hidden ||
+              d.issues.some((i) => i.startsWith("預算設定"))
+            }
             onClick={() => edit({ type: "cap", cap, category: "" })}
           >
             <Pencil />
@@ -751,7 +756,7 @@ export function Analysis(p: Props) {
                     <small>{money(x.amount)} · 疑似每月扣款</small>
                   </span>
                   <button
-                    disabled={hidden}
+                    disabled={!sandbox || hidden}
                     onClick={() => edit({ type: "fixed", fixed: x })}
                   >
                     確認建立
@@ -841,7 +846,10 @@ export function Planning(p: Props) {
           title="分類預算"
           icon={<ChartPie />}
           action={
-            <button disabled={locked} onClick={() => edit({ type: "cap" })}>
+            <button
+              disabled={!sandbox || locked}
+              onClick={() => edit({ type: "cap" })}
+            >
               <Plus />
               新增分類
             </button>
@@ -858,7 +866,7 @@ export function Planning(p: Props) {
                   <span>{cap ? percent(t.rate) : "未設定"}</span>
                   <button
                     aria-label={"編輯" + name}
-                    disabled={locked}
+                    disabled={!sandbox || locked}
                     onClick={() => edit({ type: "cap", category: name, cap })}
                   >
                     <Pencil />

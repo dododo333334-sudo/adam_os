@@ -456,3 +456,9 @@ nav[aria-label="財務中心"] button:disabled {
     font-size: 14px;
   }
 }
+.finance .financeReadonly {
+  color: var(--accent);
+  font-weight: 600;
+  margin: 0 0 12px;
+  text-align: center;
+}

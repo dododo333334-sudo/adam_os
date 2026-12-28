@@ -38,6 +38,10 @@ Pages 僅在建置步驟接收 VITE_FITNESS_ENDPOINT 公開網址。前端只向
 
 ## 財務中心
 
-請先核對 [Google 實際連線驗收門檻](finance-script/GOOGLE-ACCEPTANCE.md)。目前只通過隔離測試，尚未驗證 Google 跨站登入與 ContentService 轉址。
+使用 Google Identity Services OAuth 2.0 Token Model。瀏覽器送出 `POST https://script.googleapis.com/v1/scripts/{deploymentId}:run`，使用 API 執行檔部署 ID，請求標頭為 Authorization Bearer 及 application/json。僅使用記憶體中的權杖，省略 Cookie、禁止轉址、禁止快取。每次重新確認 Google 身分、財務金鑰及操作權限。
 
-[finance v1/v2 契約與 Google 實機驗收條件](finance-script/README.md)。獨立財務端點每次核對 Google 帳號、同一把財務金鑰及允許的操作。month、dashboard 用於查詢，saveBudget、saveGoal、confirmFixed 只追加專用資料的版本。dashboard 新增可選的 portfolio 與明細的 budgetDelta。saveAccount、saveCard、saveBill、saveLoan、savePayment 沿用單一金鑰與版本檢查。[欄位、預算備註與月底快照](finance-script/PORTFOLIO.md)。原始帳本唯讀。詳見[授權、計時與裝置驗證](finance-script/SECURITY.md)。
+外層請求物件的 `function` 固定為 `financeRead`，`devMode` 固定為 false。`parameters` 只含一個 JSON 字串，內層只接受 `action`、`month`、`key`，分別為查詢名稱、YYYY-MM 與單一財務金鑰。文件、範圍與身分不由前端決定。不得記錄 Authorization、請求本文或回應。
+
+成功時要求 `done === true`，解析 `response.result` 的 JSON 字串，檢查 `source === "adam-sheets-v1"` 及 data 的版本、月份與結構。month 為 v1 出勤預算，dashboard 為 v2 總覽、交易、預算原值與 portfolio。固定展示回應不接受。服務錯誤只回傳 source 及 error 代碼。HTTP 401、403 與操作層錯誤另行處理。一般建置與執行檔均不允許寫入。前期寫入契約保留在隔離測試。
+
+詳見[驗收步驟](finance-script/GOOGLE-ACCEPTANCE.md)、[回應與歷史契約](finance-script/README.md)、[裝置及權限](finance-script/SECURITY.md)。

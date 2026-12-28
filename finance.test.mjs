@@ -1,3 +1,14 @@
+import {
+  token,
+  scope,
+  operation,
+  command,
+  testClient,
+  runURL,
+  mockId,
+  mockGoogle,
+} from "./finance.fixture.mjs";
+import { buildReader } from "./finance-script/execution/build.mjs";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { createHash, randomBytes } from "node:crypto";
@@ -6,7 +17,10 @@ import { chromium } from "playwright";
 const key = () => randomBytes(32).toString("hex");
 const credential = key();
 const digest = createHash("sha256").update(credential).digest("hex");
+const localActions =
+  "month,dashboard,saveBudget,saveGoal,confirmFixed,saveAccount,saveCard,saveBill,saveLoan,savePayment";
 const props = {
+  FINANCE_ACTIONS: localActions,
   FINANCE_USER: "review@example.invalid",
   FINANCE_KEY_SHA256: digest,
   FINANCE_SHEET_ID: "sandbox",
@@ -74,17 +88,20 @@ const api = vm.createContext({
     formatDate: (date, timeZone) =>
       new Intl.DateTimeFormat("sv-SE", { timeZone }).format(date),
   },
-  ContentService: {
-    MimeType: { JSON: "json" },
-    createTextOutput: (s) => ({ setMimeType: () => s }),
-  },
 });
 const source = ["Code", "Portfolio"]
   .map((name) => readFileSync("finance-script/" + name + ".gs", "utf8"))
   .join("\n");
 vm.runInContext(source, api);
-const call = (q) =>
-  JSON.parse(api.doPost({ postData: { contents: JSON.stringify(q) } }));
+function call(q) {
+  try {
+    return JSON.parse(
+      JSON.stringify(api.handle_(JSON.parse(JSON.stringify(q)))),
+    );
+  } catch (e) {
+    return { error: e.message };
+  }
+}
 const attendance = add("出勤", [
   ["日期", "出勤"],
   [new Date("2032-01-31T15:59Z"), true],
@@ -154,12 +171,14 @@ for (const action of [
     assert.equal(call({ ...q, key: invalid }).error, "unauthorized");
   props.FINANCE_ACTIONS = "unknown";
   assert.equal(call(q).error, "unauthorized");
-  delete props.FINANCE_ACTIONS;
+  props.FINANCE_ACTIONS = localActions;
 }
+delete props.FINANCE_ACTIONS;
+assert.equal(call(save).error, "unauthorized");
 props.FINANCE_ACTIONS = "dashboard,month";
 assert.equal(call(query).version, 1);
 assert.equal(call(save).error, "unauthorized");
-delete props.FINANCE_ACTIONS;
+props.FINANCE_ACTIONS = localActions;
 assert.equal(
   call({ ...query, action: "initializeFinance" }).error,
   "unauthorized",
@@ -221,33 +240,30 @@ console.log(
 );
 // Exercise the real TypeScript client without a network or browser.
 const { build } = await import("vite");
-const [result] = await build({
-  mode: "finance-mock",
-  configFile: false,
-  logLevel: "silent",
-  define: {
-    "import.meta.env.VITE_FINANCE_ENDPOINT": JSON.stringify(
-      "https://script.google.com/macros/s/financeMock/exec",
-    ),
-  },
-  build: {
-    lib: { entry: "src/finance/client.ts", formats: ["es"] },
-    write: false,
-    minify: false,
-  },
-});
 const client = await import(
   "data:text/javascript;base64," +
-    Buffer.from(result.output[0].code).toString("base64")
+    Buffer.from(await testClient()).toString("base64")
 );
+globalThis.google = {
+  accounts: {
+    oauth2: {
+      initTokenClient: (options) => ({
+        requestAccessToken: () =>
+          options.callback({ access_token: token, expires_in: 3600, scope }),
+      }),
+    },
+  },
+};
 const signal = new AbortController().signal;
 const original = globalThis.fetch;
+await client.authorizeGoogle(signal, () => {});
 try {
   globalThis.fetch = async (url, init) => {
-    assert(url.endsWith("/exec"));
+    assert.equal(url, runURL(mockId));
+    assert(init.headers.Authorization === "Bearer " + token);
     assert.equal(init.cache, "no-store");
     assert.equal(init.method, "POST");
-    return Response.json(call(JSON.parse(init.body)));
+    return Response.json(operation(call(command(JSON.parse(init.body)))));
   };
   assert.equal(
     (await client.saveBudget(query.month, rule, credential, signal)).revision,
@@ -262,7 +278,7 @@ try {
     jan,
   );
   globalThis.fetch = async () =>
-    Response.json({ ...call(query), month: "2032-12" });
+    Response.json(operation({ ...call(query), month: "2032-12" }));
   await assert.rejects(
     client.loadMonth(query.month, credential, signal),
     /schema/,
@@ -283,6 +299,8 @@ try {
   }
 } finally {
   globalThis.fetch = original;
+  client.clearGoogle();
+  delete globalThis.google;
 }
 console.log("Frontend read/write, wrong month, cache mode and timeout OK");
 const dashboard = () => call({ ...query, action: "dashboard" });
@@ -576,7 +594,7 @@ for (const a of Object.keys(api.portfolioTables_())) {
   user = props.FINANCE_USER;
   props.FINANCE_ACTIONS = "month,dashboard";
   assert.equal(call(q).error, "unauthorized");
-  delete props.FINANCE_ACTIONS;
+  props.FINANCE_ACTIONS = localActions;
   assert.equal(call(q).error, "invalid");
 }
 for (const [i, name] of names.entries()) {
@@ -830,15 +848,14 @@ console.log(
   "Accounts, card dues, loan principal/interest, snapshots, isolation and replay OK",
 );
 
+let editorSheets;
 // Exercise the optional editor-only setup against a fresh in-memory workbook.
 {
   const manifest = JSON.parse(
     readFileSync("finance-script/sandbox/appsscript.json", "utf8"),
   );
-  assert.deepEqual(manifest.webapp, {
-    access: "MYSELF",
-    executeAs: "USER_ACCESSING",
-  });
+  assert.equal(manifest.webapp, undefined);
+  assert.equal(manifest.executionApi, undefined);
   assert.equal(manifest.timeZone, "Asia/Taipei");
   const tempProps = { ...props, FINANCE_ACTIONS: "month,dashboard" };
   const temp = new Map();
@@ -920,8 +937,149 @@ console.log(
     assert.equal(temp.size, 14);
   }
   assert.equal(created, 1);
+  editorSheets = temp;
   console.log(
     "Isolated workbook setup, manifest, read-only verification and refusal to reuse IDs OK",
+  );
+}
+
+// The real two-file API executable, backed only by a virtual Sheets v4 service.
+{
+  const manifest = JSON.parse(
+    readFileSync("finance-script/execution/appsscript.json", "utf8"),
+  );
+  assert.deepEqual(manifest.oauthScopes, scope.split(" "));
+  assert.deepEqual(manifest.executionApi, { access: "MYSELF" });
+  const properties = {
+    ...props,
+    FINANCE_ACTIONS: "month,dashboard",
+    FINANCE_ENVIRONMENT: "SANDBOX",
+  };
+  let reads = 0,
+    timezone = "Asia/Taipei";
+  const serialize = (book) =>
+    new Map(
+      [...book].map(([name, s]) => [
+        name,
+        s
+          .getDataRange()
+          .getValues()
+          .map((row) => {
+            const arr = row.map((value) =>
+              value instanceof Date
+                ? (value.getTime() + 8 * 3600000) / 86400000 + 25569
+                : value,
+            );
+            while (arr.at(-1) === "") arr.pop();
+            return arr;
+          }),
+      ]),
+    );
+  let tables = serialize(sheets);
+  const ctx = vm.createContext({
+    Date,
+    Utilities: api.Utilities,
+    Session: api.Session,
+    PropertiesService: {
+      getScriptProperties: () => ({ getProperties: () => ({ ...properties }) }),
+    },
+    Sheets: {
+      Spreadsheets: {
+        get(id) {
+          assert.equal(id, "sandbox");
+          reads++;
+          return {
+            properties: { timeZone: timezone },
+            sheets: [...tables.keys()].map((title) => ({
+              properties: { title },
+            })),
+          };
+        },
+        Values: {
+          batchGet(id, args) {
+            assert.equal(id, "sandbox");
+            assert.equal(args.valueRenderOption, "UNFORMATTED_VALUE");
+            assert.equal(args.dateTimeRenderOption, "SERIAL_NUMBER");
+            return {
+              valueRanges: args.ranges.map((name) => ({
+                values: tables.get(name.slice(1, -1)),
+              })),
+            };
+          },
+        },
+      },
+    },
+  });
+  vm.runInContext(await buildReader(), ctx);
+  assert.deepEqual(
+    Object.keys(ctx).filter(
+      (k) => typeof ctx[k] === "function" && k !== "Date",
+    ),
+    ["financeRead"],
+  );
+  const run = (q) => JSON.parse(ctx.financeRead(JSON.stringify(q)));
+  for (const action of [
+    "saveAccount",
+    "savePayment",
+    "saveCard",
+    "saveLoan",
+    "saveBill",
+    "saveBudget",
+    "saveGoal",
+    "confirmFixed",
+    "initializeFinance",
+    "captureMonthEnd",
+    "doPost",
+    "readBook_",
+  ]) {
+    assert.equal(run({ ...query, action }).error, "permission");
+  }
+  assert.equal(run({ ...query, key: key() }).error, "unauthorized");
+  for (user of ["", "wrong@example.invalid"])
+    assert.equal(run(query).error, "unauthorized");
+  user = props.FINANCE_USER;
+  executor = "wrong@example.invalid";
+  assert.equal(run(query).error, "unauthorized");
+  executor = user;
+  assert.equal(run({ ...query, range: "A:A" }).error, "invalid");
+  properties.FINANCE_ACTIONS = "month,dashboard,saveBudget";
+  assert.equal(run(query).error, "permission");
+  properties.FINANCE_ACTIONS = "month,dashboard";
+  delete properties.FINANCE_ENVIRONMENT;
+  assert.equal(run(query).error, "permission");
+  properties.FINANCE_ENVIRONMENT = "SANDBOX";
+  assert.equal(reads, 0);
+  assert.deepEqual(run(query).data, call(query));
+  const full = { ...query, action: "dashboard" };
+  assert.deepEqual(run(full).data, dashboard());
+  tables.delete("信用卡帳單");
+  assert.equal(run(full).data.portfolio.saveBill, null);
+  assert.equal(run(full).data.accounts.length, names.length);
+  tables = serialize(editorSheets);
+  const february = { ...full, month: "2032-02" };
+  const feb = run(february).data;
+  assert.deepEqual(feb.issues, []);
+  assert.equal(feb.months[0].days, 1);
+  assert.equal(feb.transactions[0].amount, 74);
+  assert.equal(feb.transactions[0].impact, 74);
+  assert.equal(feb.accounts[0].balance, 926);
+  tables.get("明細")[1][5] = 81;
+  tables.get("帳戶")[1][5] = 919;
+  const changed = run(february).data;
+  assert.equal(changed.transactions[0].amount, 81);
+  assert.equal(changed.accounts[0].balance, 919);
+  assert.equal(run({ ...february, action: "month" }).data.data.days, 1);
+  properties.FINANCE_SNAPSHOT_ENABLED = "yes";
+  assert.equal(run(query).error, "permission");
+  delete properties.FINANCE_SNAPSHOT_ENABLED;
+  delete properties.FINANCE_ACTIONS;
+  assert.equal(run(query).error, "permission");
+  properties.FINANCE_ACTIONS = "month,dashboard";
+  timezone = "UTC";
+  assert.equal(run(query).error, "timezone");
+  console.log("2032-02 sandbox 1/74/926 and dynamic changes 81/919 OK");
+  console.log(
+    "Generated executable: one entry point, read-only scopes, Sheets serial dates, identity, permissions and v1/v2 parity OK",
   );
 }
 
@@ -958,14 +1116,13 @@ try {
     p.setDefaultTimeout(5000);
     const see = (text) => p.getByText(text, { exact: true }).first().waitFor();
     let slow = false;
-    await p.route("https://script.google.com/**", async (route) => {
+    await mockGoogle(p);
+    await p.route("https://script.googleapis.com/**", async (route) => {
       const req = route.request();
-      assert.equal(
-        req.url(),
-        "https://script.google.com/macros/s/financeMock/exec",
-      );
+      assert.equal(req.url(), runURL(mockId));
       assert.equal(req.method(), "POST");
-      const json = call(req.postDataJSON());
+      assert(req.headers().authorization === "Bearer " + token);
+      const json = operation(call(command(req.postDataJSON())));
       if (slow) await new Promise((resolve) => setTimeout(resolve, 300));
       await route.fulfill({
         json,
@@ -980,7 +1137,9 @@ try {
     await see("尚未連線");
     const input = p.locator("input[type=month]");
     const connect = async () => {
-      await p.getByText("連線", { exact: true }).press("Enter");
+      await p
+        .getByRole("button", { name: "連線", exact: true, disabled: false })
+        .press("Enter");
       await p.locator("input[type=password]").fill(credential);
       await p.keyboard.press("Enter");
     };
@@ -1272,7 +1431,7 @@ try {
     assert.equal(await p.locator(".fTx").count(), 0);
     slow = true;
     await connect();
-    await see("載入中…");
+    await see("金鑰驗證中…");
     await p.getByText("中斷連線並清除畫面資料").click();
     await p.waitForTimeout(400);
     await see("尚未連線");

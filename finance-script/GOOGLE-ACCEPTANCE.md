@@ -1,85 +1,78 @@
-# Adam OS 財務中心 · Google 串接前驗收
+# 第四階段 · Google 試算表唯讀實機驗收
 
-**目前判定為暫緩直接上線。** 財務 API、日期與瀏覽器規則已用隔離替身驗收。Google 網頁應用程式、GitHub Pages 實站與 iPhone 尚未實測。本次不變更任何部署、帳本、觸發條件及秘書長流程。
+保留 Adam OS 的 `/adam_os/#/finance` 與原導覽。使用者已在 GitHub Pages 驗證固定範例的 OAuth、跨來源呼叫、身分與金鑰。這次要另外驗證 Google Sheets v4 讀到既有虛構試算表，包含資料變動及日期轉換。這份指引只適用於隔離測試，無須變更正式部署、既有排程、健身中心或原記帳網站。
 
-## 目前路徑與阻礙
+## 1. 核對 Google Cloud
 
-| 路徑 | 已確認行為 | 上線前門檻 |
-| --- | --- | --- |
-| GitHub Pages | Vite 基底為 `/adam_os/`，路由為 `#/finance`。Actions 建置目前只提供健身端點，未注入財務端點或裝置來源。現有網站會顯示尚未設定連線 | 日後另行核准才調整建置。單獨新增 GitHub 變數不會自動傳入 Vite。不可共用健身端點 |
-| 瀏覽器 → Google | 財務客戶端只接受獨立的 HTTPS `script.google.com/macros/s/…/exec`。以 `text/plain;charset=UTF-8` POST JSON，帶 `credentials: include`、`no-store`、`no-referrer`，12 秒逾時 | 一般不需 OPTIONS 預檢，瀏覽器仍會檢查 CORS。GitHub Pages 無法替遠端伺服器授權。Cookie 的 SameSite、第三方 Cookie 限制及 iOS 隱私政策可能阻止 Google 工作階段送出 |
-| Google 登入 | 後端採具名存取。每次請求和鎖內再次比對非空 active user、effective user 與 FINANCE_USER，另驗金鑰摘要與操作白名單 | 限本人、以存取者執行。登入 GitHub 或 Google 不保證跨站 fetch 取得 Google 身分。未授權、空信箱、身分不同一律拒絕。瀏覽器的跨站請求無法代替互動式 OAuth 同意 |
-| ContentService → 回應 | JSON 可能經一次性網址轉到 `script.googleusercontent.com`。TextOutput 未提供自訂 CORS 標頭的介面 | 各跨來源階段須允許實際 Origin，帶憑證時還要 `Access-Control-Allow-Credentials: true`。萬用來源不能搭配憑證。跨來源轉址後 Origin 可能成為 `null`，不可為此信任所有 null 來源。登入頁 HTML、opaque、錯誤結構或月份不符都不得採用 |
-| 金鑰與寫入 | 使用者只管理一把隨機財務金鑰。通過 Google 身分後仍逐次核對金鑰及操作。伺服器只存摘要。原帳本維持唯讀 | Google Cookie、API 金鑰、裝置解鎖三者用途不同。CORS 失敗時 POST 仍可能已執行。若回應不明，先在隔離表核對修訂與請求 ID，禁止自動重送或重建一筆。未確認讀取前不啟用寫入 |
-| PWA 與裝置記憶 | 只預快取靜態檔。未核准來源不提供持久記憶。手動解鎖固定 30 分鐘 | 同帳號 Pages 的不同路徑共用來源。先檢查來源上的所有程式及 Service Worker，Safari 和主畫面模式分別驗收。裝置密文無法解決 Google 登入或 CORS |
+1. 在 [Google Cloud Console](https://console.cloud.google.com/) 選取專案編號 `414265001015`。在「API 和服務 → 程式庫」確認啟用 **Google Apps Script API** 和 **Google Sheets API**。在 [Apps Script 使用者設定](https://script.google.com/home/usersettings) 如有需要才開啟 Apps Script API。這個開關涉及允許已授權應用程式存取指令碼專案，無須授予本站管理專案權限。
+2. 在「Google Auth Platform → 用戶端」選取既有網頁應用程式 `414265001015-3bvvtr1olh107b74vuul9s55cl5oo0nn.apps.googleusercontent.com`。保留 JavaScript 來源 `https://dododo333334-sudo.github.io`。為了不發布網站就測試此分支，另加 `http://localhost:3010`。兩者都不帶路徑、井號或尾斜線。使用彈出式授權，不填回呼網址、不複製 Client Secret。測完可移除新增的本機來源。
+3. 在「目標對象」維持測試狀態，外部測試應用程式將隔離專案擁有者加入測試使用者。在「資料存取權」核對下表。若現有專案也提供其他服務，不要刪除其權限或調整正式設定。建議使用只能看到虛構資料的隔離帳號。
 
-### 安全替代方案，尚未實作
+| 此版本要求的 scope | Google 同意畫面的權限意義 |
+| --- | --- |
+| `https://www.googleapis.com/auth/userinfo.email` | 查看 Google 帳號主要電子郵件地址，供伺服器比對身分。沒有 Gmail 信件內容權限 |
+| `https://www.googleapis.com/auth/spreadsheets.readonly` | 查看該帳號可存取的**所有** Google 試算表。可讀取資料，不能編輯、建立或刪除試算表 |
 
-若任一必要瀏覽器無法通過具名讀取，建議保留 Pages 作入口，**將財務頁以頂層導覽開在獨立 Apps Script 網頁應用程式**。由 Google 完成登入及同意，透過 HtmlService 提供財務頁，使用非同步 `google.script.run` 呼叫同專案伺服器。這條路徑可避開 Pages 跨站讀取 ContentService 的限制，不需要付費代理。
+Google 實際用語與是否再次顯示同意畫面取決於語系和既有授權。這是讀取指定既有試算表所採用的唯讀範圍。OAuth 無法藉試算表 ID 縮小到單一檔案。腳本僅開啟屬性指定的表，取得權杖者仍可能直接呼叫 Sheets API 讀取其他試算表。故應隔離帳號，避免授權可存取正式帳本的帳號。沒有要求 Drive、試算表寫入或管理指令碼的 scope。GIS 關閉合併過去授權，接受 email 別名與 Google 附加的 openid，缺少必要權限或帶入其他範圍就拒絕連線。看到編輯權限請取消，核對是否混入舊初始化腳本、舊授權或選錯用戶端。
 
-- 另行核准後才新增 doGet、打包財務 UI 與通訊介面。只公開一個有長度與欄位限制的 RPC 入口，沿用 handle_ 的身分、單一金鑰、白名單、鎖與版本檢查。先將初始化、預覽與排程移出可呼叫範圍，採私有函式或獨立管理專案。沙盒工具不可一起發布。不要直接把整個現有腳本暴露給 HTML 用戶端。
-- Pages 與新頁面不以網址、postMessage 或共用儲存傳遞金鑰及帳務。金鑰在財務頁內輸入。二次確認和記憶體鎖定維持不變。HtmlService 有 iframe 限制，必須重新驗證裝置解鎖可行性。若無法安全保留 WebAuthn，停用記住裝置並先確認這項體驗差異。
-- 若必須留在 Pages 原頁面，可另評估 Google Identity Services 與 Apps Script API `scripts.run`。需要共同的標準 Google Cloud 專案、API 執行檔部署、授權來源和 OAuth scopes，前端會持有短效權杖，必須另行審查。此次沒有建立任何資源或切換登入方式。
-- 不開放匿名，不改為以擁有者身分代跑，不使用 no-cors、JSONP、外部 CORS 代理、關閉瀏覽器安全功能或把 Google 權杖放進網址。
+## 2. 準備唯一可呼叫的服務
 
-## 使用者操作清單
-
-這些操作需要 Google 帳號及授權。第一部分不需要部署。第二部分必須等到另行同意建立測試部署。全程使用新專案、虛構資料與獨立測試金鑰。
-
-### A. 只在編輯器建立隔離環境
-
-1. 建議用沒有正式帳本權限的測試 Google 帳號。建立全新、非綁定、僅自己可編輯的 Apps Script 專案。不要使用原記帳、健身或秘書長專案。不要複製正式試算表。
-2. 放入同版本的 `Code.gs`、`Portfolio.gs` 與 **僅供沙盒** 的 `sandbox/Sandbox.gs`。在專案設定顯示資訊清單，將 `sandbox/appsscript.json` 貼入根目錄 `appsscript.json`。不要上傳文件、Node 測試或整個倉庫。範本指定 V8、Asia/Taipei、僅限本人、以存取者執行，不會建立部署。明確要求 spreadsheets 與 userinfo.email。前者可存取該帳號獲授權的其他試算表，不能用試算表 ID 當作 Google 權限邊界。
-3. 在密碼管理器生成一把隨機 64 位小寫十六進位測試金鑰。依 [SECURITY.md](SECURITY.md) 在可信任電腦本機算出摘要。手動填下表標為「先填」的三項。金鑰及摘要都不要貼到 GitHub、聊天、截圖或 Vite。
-4. 在編輯器執行 `createFinanceSandbox`，核對權限後才允許 Google 授權。它只新建試算表，不接收已有 ID。初始四個分頁為明細、帳戶、出勤、月統計，Google 預設空白分頁保留。自動設定新文件 ID。若已存在 ID、啟用排程、不是指定本人或非指定唯讀清單，程式會拒絕。若途中失敗先查看雲端硬碟是否已產生未完成副本，請勿改用正式文件。
-5. 以編輯器偵錯查看 `previewFinance` 回傳的欄位差異。月統計只人工核對。缺少原表或出現「停止」就先核對。只對此新建的隔離表依序執行 `initializeFinance`、`initializePlanning`、`initializePortfolio`。三者只建立缺少的財務專用分頁，遇同名異構不修補。再跑一次預覽，確認共 14 個業務分頁及原有空白頁。
-6. 執行 `verifyFinanceSandbox`。它檢查時區、欄位與虛構資料，不透過網路測試網頁端點。沒有例外才通過。測試月 2032-02 應有出勤 1 天、單程票支出 74、測試錢包餘額 926。尚未設定預算、資產歷史等資料應保持缺漏。不要建立排程。
-7. 完成編輯器驗收後，從待驗收的測試腳本版本移除 Sandbox.gs，只保留兩份核心程式和資訊清單。初始化函式不對 POST 開放。保留唯讀清單。此處可以停止，不必部署。
-
-### Script Properties 完整對照
-
-| 名稱 | 沙盒初始操作 | 用途及停用方式 |
-| --- | --- | --- |
-| FINANCE_USER | 先填 | 唯一允許的 Google 完整信箱，須和執行身分完全相符 |
-| FINANCE_KEY_SHA256 | 先填 | 金鑰文字本身的 SHA-256 小寫十六進位摘要，無換行。刪除此屬性阻止後續 API 讀寫 |
-| FINANCE_ACTIONS | 先填 `month,dashboard` | 精確限制查詢。刪除此屬性會恢復十項操作，不能用刪除來表示唯讀 |
-| FINANCE_SHEET_ID | 不要先填 | 建立工具自動設定，只可指向新建隔離文件。不是完整 URL |
-| FINANCE_SNAPSHOT_ENABLED | 不建立此屬性 | 只有 yes 允許擁有者月底函式，仍需另外執行或建立觸發條件。此次保持不存在 |
-
-全部操作為 `month,dashboard,saveBudget,saveGoal,confirmFixed,saveAccount,saveCard,saveBill,saveLoan,savePayment`。未列出的操作一律拒絕。無第二把金鑰或舊版寫入開關。前端 VITE_FINANCE_ENDPOINT、VITE_FINANCE_DEVICE_ORIGIN 不屬於指令碼屬性，後者初驗保持未設定。
-
-### B. 後續取得核准才做的 Google 網頁實測
-
-1. 僅在隔離專案建立新的測試網頁應用程式版本，選擇「以存取網頁應用程式的使用者身分執行」及「只有我」。介面若無法提供所需組合就停止。複查版本、執行身分和存取對象。只用該部署的 /exec，不使用 /dev、轉址後網址或其他服務端點。
-2. 以單一測試帳號完成 Google 授權。僅有 doPost，直接在網址列以 GET 開啟可能顯示缺少 doGet，不能當作 API 測試。若登入或同意頁透過 fetch 返回，停止該路徑，不將 HTML 當作成功。
-3. 在乾淨的本機分支執行下列命令。將範例的 TEST_DEPLOYMENT_ID 換成已核准的測試部署識別。不要將金鑰寫入指令。不要使用 finance-mock 模式，避免把網路攔截當成實際 Google 回應。
+在分支 `feat/finance-phase-one` 的儲存庫根目錄使用 Node 24 執行以下指令。若已取得本版產出的兩個檔案，可以直接核對內容。
 
 ```sh
 npm ci
-VITE_FINANCE_ENDPOINT=https://script.google.com/macros/s/TEST_DEPLOYMENT_ID/exec npm run build
-npm exec -- vite preview --port 3010 --strictPort
+node finance-script/execution/build.mjs
+node finance.test.mjs
 ```
 
-4. 以乾淨瀏覽器開啟 `http://localhost:3010/adam_os/#/finance`。先用刻意錯誤且符合格式的測試值確認可以讀到 unauthorized。若只能看到網路錯誤，先排查 CORS 或登入，勿提交真正金鑰。只檢查開發者工具的狀態、來源網域、方法、回應類型及 CORS 標頭。不要複製請求本文、完整 Location、Cookie、HAR 或金鑰。轉址應以 GET 取得結果。遇到保留 POST 本文的 307/308 或非預期目的地主機請停止。
-5. 使用指定測試帳號及沙盒金鑰登入，選 2032 年 2 月，核對 A6 數字。驗證錯誤金鑰、移除摘要、非指定帳號與登出皆無法取得資料。必要時用獨立瀏覽器設定檔避免多帳號干擾。還原測試摘要後重新連線。保持 FINANCE_ACTIONS 不變，嘗試儲存必須失敗且沒有新修訂。
-6. 若具名查詢、拒絕情境及安全轉址均已通過，才可在沙盒暫改為 `month,dashboard,saveBudget`。只寫入一筆虛構的當月預算，確認追加一列、重新讀取一致、目標仍不可寫。若逾時或回應無法讀取，先核對試算表，不反覆點擊。結束後立即恢復 `month,dashboard`，停用測試部署並撤銷測試金鑰。
-7. 只有日後另行核准的實際 Pages 來源才能完成最終驗收。localhost 通過不能推論 Pages 通過。分別核對桌面 Chromium、iPhone Safari 和加入主畫面的 PWA，包含登入、第三方 Cookie 預設政策、30 分鐘鎖定、手動中斷、無網路重整和撤銷。任一必要路徑失敗就暫緩正式串接。正式帳本、舊站與排程均不屬於這次操作。
+產生的 `finance-executable/` 不進 Git。建置器從 Code.gs、Portfolio.gs 依白名單取出共用讀取與計算函式，放入唯一的全域函式 `financeRead`。只有以下檔案可以放進待部署版本。
 
-## 本機重現與紀錄
+- `Finance.gs` 完整可貼入編輯器的程式。不要單獨貼模板 `execution/Entry.gs`。
+- `appsscript.json` 使用 V8、Asia/Taipei、Sheets v4 進階服務、兩個明示範圍、`executionApi.access = MYSELF`。
 
-在倉庫根目錄執行 `node finance.test.mjs` 及 `node finance.connection.test.mjs`。後者需 Playwright 與 Chromium，可用 CHROME 指定執行檔。另見 [README](README.md) 的前端與裝置測試。
+在 Apps Script **隔離專案**確認標準 Cloud 專案編號同為 `414265001015`。先核對目前部署是否綁定既有版本，並備份測試程式。指令碼屬性在同專案各版本之間共用，若修改會影響任何既有服務，請停止，改用獨立隔離的 API 執行檔專案並沿用同一 Cloud 專案。不要在正式專案操作。
 
-| 本機隔離情境 | 結果 |
+在專案設定勾選顯示資訊清單，讓待部署的程式只包含上述兩個檔案。確認「服務」有 Sheets v4，函式選單只見 financeRead。不可混入固定範例、原始 Code.gs、Portfolio.gs、Sandbox.gs、Web App、編輯器初始化或快照函式。不要直接從編輯器手動執行沒有參數的 financeRead。現有虛構試算表已建立，不要重跑初始化或建立觸發條件。
+
+若日後需從空白重建虛構表，只能在沒有任何部署、沒有試算表 ID 的隔離編輯器使用 `Code.gs`、`Portfolio.gs`、`sandbox/Sandbox.gs` 和 `sandbox/appsscript.json`。此管理流程有試算表寫入權限。先設下表的使用者、摘要及查詢清單，執行 createFinanceSandbox、previewFinance，核對原始欄位後依序執行 initializeFinance、initializePlanning、initializePortfolio、verifyFinanceSandbox。不得把管理流程部署為 API。僅將新虛構表的 ID 交給唯讀執行檔。
+
+## 3. 指令碼屬性與部署
+
+在隔離專案的「專案設定 → 指令碼屬性」核對下列內容。不要將任何值貼進議題、截圖、網址或日誌。
+
+| 屬性 | 要求 |
 | --- | --- |
-| 三個不同連接埠的本機來源，允許帶憑證的直連與 302 | 可讀。模型中 POST 轉 GET，第二站收到 Origin null。測試伺服器僅為模擬才回送來源，請勿仿作正式設定 |
-| 缺 CORS 標頭、萬用來源、缺允許憑證、第一跳或第二跳拒絕 | 全部拒絕讀取。伺服器仍收到第一個 POST |
-| 登入 HTML、HTTP 403、API unauthorized | 均未當成帳務資料 |
-| Google 實際工作階段、Google 回應標頭、Pages 實站與 iPhone | 尚待帳號持有人驗收。測試未連線 Google，沒有重現真實跨站 Cookie 政策 |
+| FINANCE_USER | 本人隔離 Google 帳號的完整主要電子郵件，須與執行及有效使用者完全一致 |
+| FINANCE_KEY_SHA256 | [金鑰設定](SECURITY.md)所產生的 64 位小寫摘要，保留單一金鑰。禁止貼原文 |
+| FINANCE_SHEET_ID | 已完成初始化的虛構試算表 ID，非完整網址。先人工確認表名、權限、時區 Asia/Taipei |
+| FINANCE_ENVIRONMENT | `SANDBOX`，大小寫須一致 |
+| FINANCE_ACTIONS | `month,dashboard`，缺漏或混入寫入操作時拒絕 |
+| FINANCE_SNAPSHOT_ENABLED | 必須不存在，空字串也會拒絕 |
 
-紀錄只保留測試裝置、瀏覽器版本、日期、情境、成功與否和去識別化錯誤類別。不要附上帳號、網址參數、資料內容或授權資訊。
+`SANDBOX` 是設定保護，無法自動辨認資料真假。請由擁有者確認 ID。不要提供正式帳本的存取權。使用「部署 → 新增部署 → API 執行檔」，限定**只有我自己**，建立新的固定版本，記下該版本的 **部署 ID**。不要編輯舊部署、不要使用固定範例 ID、指令碼 ID、Cloud 專案編號或 /exec 網址。若介面只允許覆蓋現有部署，停止操作並隔離測試執行檔。
 
-## 官方參考
+## 4. 從本機驗收此分支
 
-[Web Apps](https://developers.google.com/apps-script/guides/web) · [Session](https://developers.google.com/apps-script/reference/base/session) · [Content Service 轉址](https://developers.google.com/apps-script/guides/content) · [TextOutput](https://developers.google.com/apps-script/reference/content/text-output) · [HtmlService 通訊](https://developers.google.com/apps-script/guides/html/communication) · [Apps Script API](https://developers.google.com/apps-script/api/how-tos/execute) · [MDN CORS](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS)
+本機在儲存庫根目錄執行，請替換部署 ID。此 ID 與 OAuth Client ID 都是公開識別碼。禁止把財務金鑰、摘要、Access Token、Client Secret、信箱或試算表 ID 放進前端。未設定部署 ID 時，介面顯示「尚未設定連線」。
 
-本次執行環境無法即時讀取上述官方頁面。上線前需按最新 Google 控制台與實測結果核對。
+```sh
+VITE_FINANCE_DEPLOYMENT_ID='替換為新唯讀部署ID' npm run build
+npm exec -- vite preview --host localhost --port 3010 --strictPort
+```
+
+1. 在電腦開啟 [本機財務中心](http://localhost:3010/adam_os/#/finance)。點月份選擇 2032 年 2 月，點連線，在 Google 彈窗選測試帳號，確認權限。若取消、拒絕或關閉，應可重試且無財務資料。
+2. 輸入錯誤的測試金鑰應拒絕。重新連線並輸入正確測試金鑰，核對預算出勤 **1 天**、分析支出 **74 元**、帳戶「測試錢包」餘額 **926 元**。空白來源保持資料不足。切換月份及四個頁面，所有編輯動作均不可用。
+3. 若要證明即時讀取，可由擁有者在可拋棄的虛構副本手動變更一筆項目名稱，按更新後核對，再復原並重新整理。這個動作不透過網站寫入。也可核對另一個已有不同資料的月份。確認試算表版本紀錄沒有來自 API 的修改。
+4. 測試錯誤帳號、撤銷權限、斷線、手動鎖定、重新整理及固定 30 分鐘鎖定。權杖提早失效會要求重新授權。授權失敗應清空資料。不要匯出 HAR、複製請求或截取含憑證的畫面。
+5. [裝置驗證](SECURITY.md)需另行審核完整來源。可在安全的測試環境於建置時額外指定 `VITE_FINANCE_DEVICE_ORIGIN=http://localhost:3010`。未指定時使用手動輸入。舊端點的加密紀錄需重新註冊。iPhone 無法用手機的 localhost 連到電腦。須待核准的 HTTPS 測試來源具備此分支與新部署 ID 後，分別在 Safari、主畫面 PWA 驗證彈窗返回、PRF、鎖定及清除。
+
+原站 [Adam OS 財務中心](https://dododo333334-sudo.github.io/adam_os/#/finance) 目前不會自動載入此分支。未修改 Pages 工作流程，日後經核准才於建置環境注入 `VITE_FINANCE_DEPLOYMENT_ID`，另行決定是否允許該共用網域記住裝置。本次不發布。
+
+## 5. 排查與停止
+
+- 授權服務無法載入或彈窗遭擋，先檢查網路、瀏覽器彈窗政策、用戶端、完整來源及測試使用者。由使用者重新點擊授權。
+- 401 或權杖已過期，重新授權。403 或無查詢權限，核對 API 啟用、專案一致、部署擁有者、範圍和屬性。404 或版本不符，核對新 API 執行檔 ID 與版本後重建前端。
+- 身分或金鑰不符時，僅在本機核對帳號與摘要。資料讀取失敗時，核對 Sheets v4、該帳號的讀取權、試算表時區、欄名及[資料字典](README.md)。若傳輸失敗，不改成匿名、no-cors 或跨站 Cookie。
+- 停用時中斷各瀏覽器的連線，必要時封存本次隔離部署。不要調整共用正式屬性或其他部署。裝置清除與 Google 的第三方授權撤銷分開管理。
+
+[Google Token Model](https://developers.google.com/identity/oauth2/web/guides/use-token-model) · [執行 Apps Script](https://developers.google.com/apps-script/api/how-tos/execute) · [scripts.run](https://developers.google.com/apps-script/api/reference/rest/v1/scripts/run) · [Sheets 權限](https://developers.google.com/workspace/sheets/api/scopes)
