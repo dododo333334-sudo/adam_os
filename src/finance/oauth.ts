@@ -1,6 +1,6 @@
 // Public GIS browser identifier, never a client secret.
 export const clientId =
-  "414265001015-3bvvtr1olh107b74vuul9s55cl5oo0nn.apps.googleusercontent.com";
+  "131502864873-vmdbssq3sp0sap0j5b31boj7092q4uik.apps.googleusercontent.com";
 const sheets = "https://www.googleapis.com/auth/spreadsheets.readonly";
 const email = "https://www.googleapis.com/auth/userinfo.email";
 export const expiredMessage = "Google 授權已過期，請重新授權。";

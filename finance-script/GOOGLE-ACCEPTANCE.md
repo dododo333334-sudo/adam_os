@@ -1,11 +1,11 @@
 # 第四階段 · Google 試算表唯讀實機驗收
 
-保留 Adam OS 的 `/adam_os/#/finance` 與原導覽。使用者已在 GitHub Pages 驗證固定範例的 OAuth、跨來源呼叫、身分與金鑰。這次要另外驗證 Google Sheets v4 讀到既有虛構試算表，包含資料變動及日期轉換。這份指引只適用於隔離測試，無須變更正式部署、既有排程、健身中心或原記帳網站。
+保留 Adam OS 的 `/adam_os/#/finance` 與原導覽。先前的固定範例在其他 Cloud 專案驗收。切換至獨立財務專案後，須重新驗證 OAuth、跨來源呼叫、身分與金鑰。這次要另外驗證 Google Sheets v4 讀到既有虛構試算表，包含資料變動及日期轉換。這份指引只適用於隔離測試，無須變更正式部署、既有排程、健身中心或原記帳網站。
 
 ## 1. 核對 Google Cloud
 
-1. 在 [Google Cloud Console](https://console.cloud.google.com/) 選取專案編號 `414265001015`。在「API 和服務 → 程式庫」確認啟用 **Google Apps Script API** 和 **Google Sheets API**。在 [Apps Script 使用者設定](https://script.google.com/home/usersettings) 如有需要才開啟 Apps Script API。這個開關涉及允許已授權應用程式存取指令碼專案，無須授予本站管理專案權限。
-2. 在「Google Auth Platform → 用戶端」選取既有網頁應用程式 `414265001015-3bvvtr1olh107b74vuul9s55cl5oo0nn.apps.googleusercontent.com`。保留 JavaScript 來源 `https://dododo333334-sudo.github.io`。為了不發布網站就測試此分支，另加 `http://localhost:3010`。兩者都不帶路徑、井號或尾斜線。使用彈出式授權，不填回呼網址、不複製 Client Secret。測完可移除新增的本機來源。
+1. 在 [Google Cloud Console](https://console.cloud.google.com/home/dashboard?project=adam-os-finance-test) 選取 **Adam OS Finance Test**，專案 ID `adam-os-finance-test`，專案編號 `131502864873`。在「API 和服務 → 程式庫」確認啟用 **Google Apps Script API** 和 **Google Sheets API**。在 [Apps Script 使用者設定](https://script.google.com/home/usersettings) 如有需要才開啟 Apps Script API。這個開關涉及允許已授權應用程式存取指令碼專案，無須授予本站管理專案權限。
+2. 在「Google Auth Platform → 用戶端」選取既有網頁應用程式 `131502864873-vmdbssq3sp0sap0j5b31boj7092q4uik.apps.googleusercontent.com`。已授權的 JavaScript 來源為 `https://dododo333334-sudo.github.io` 與 `http://localhost:3010`。兩者都不帶路徑、井號或尾斜線。使用彈出式授權，不填回呼網址、不複製 Client Secret。
 3. 在「目標對象」維持測試狀態，外部測試應用程式將隔離專案擁有者加入測試使用者。在「資料存取權」核對下表。若現有專案也提供其他服務，不要刪除其權限或調整正式設定。建議使用只能看到虛構資料的隔離帳號。
 
 | 此版本要求的 scope | Google 同意畫面的權限意義 |
@@ -30,7 +30,7 @@ node finance.test.mjs
 - `Finance.gs` 完整可貼入編輯器的程式。不要單獨貼模板 `execution/Entry.gs`。
 - `appsscript.json` 使用 V8、Asia/Taipei、Sheets v4 進階服務、兩個明示範圍、`executionApi.access = MYSELF`。
 
-在 Apps Script **隔離專案**確認標準 Cloud 專案編號同為 `414265001015`。先核對目前部署是否綁定既有版本，並備份測試程式。指令碼屬性在同專案各版本之間共用，若修改會影響任何既有服務，請停止，改用獨立隔離的 API 執行檔專案並沿用同一 Cloud 專案。不要在正式專案操作。
+在 Apps Script **隔離專案**的「專案設定 → Google Cloud Platform (GCP) 專案」核對專案編號為 `131502864873`。前端 OAuth 用戶端與 API 執行檔必須共用這個標準 Cloud 專案。匯入 ZIP 不會改變專案綁定。請勿沿用先前專案的測試網頁或部署 ID。先核對目前部署是否綁定既有版本，並備份測試程式。指令碼屬性在同專案各版本之間共用，若修改會影響任何既有服務，請停止，改用獨立隔離的 API 執行檔專案並沿用同一 Cloud 專案。不要在正式專案操作。
 
 在專案設定勾選顯示資訊清單，讓待部署的程式只包含上述兩個檔案。確認「服務」有 Sheets v4，函式選單只見 financeRead。不可混入固定範例、原始 Code.gs、Portfolio.gs、Sandbox.gs、Web App、編輯器初始化或快照函式。不要直接從編輯器手動執行沒有參數的 financeRead。現有虛構試算表已建立，不要重跑初始化或建立觸發條件。
 

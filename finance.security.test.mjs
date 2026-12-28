@@ -146,7 +146,10 @@ try {
   const options = await p.evaluate(() => window.grantOptions);
   assert.equal(options.scopes, scope);
   assert.equal(options.include, false);
-  assert(options.id.startsWith("414265001015-"));
+  assert.equal(
+    options.id,
+    "131502864873-vmdbssq3sp0sap0j5b31boj7092q4uik.apps.googleusercontent.com",
+  );
   assert(
     await p.evaluate(
       ([token, key]) =>
