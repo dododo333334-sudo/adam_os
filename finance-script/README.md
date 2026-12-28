@@ -15,6 +15,7 @@ Node 24，先在儲存庫根目錄執行 npm ci、npm run check、npm run lint�
    ```
 3. 終端機 C 執行 `FINANCE_BROWSER=1 node finance.test.mjs`。Playwright 攔截 POST 交給同一個 VM。模擬 GIS 與 scripts.run。另執行 `node finance.connection.test.mjs`，用 Chromium 本機來源檢查 CORS 預檢、回應、轉址與權杖過期。截圖在 shots/，不進 Git。
 4. 依 [SECURITY.md](SECURITY.md) 另啟動 3003 並執行裝置、安全性及一般建置測試。依根目錄 README 執行 npm test 及兩種健身回歸，最後 git diff --check。
+5. 保持上述 3003 唯讀測試站運作，執行 `FINANCE_READONLY_BROWSER=1 node finance.test.mjs`。Chromium 在 390 × 844 下透過模擬 OAuth 和 scripts.run 呼叫產出的 financeRead，使用記憶體內的 Sheets 測試資料驗證六頁、缺少資料、更新、切換月份及鎖定。截圖存於 `shots/readonly-*.png`。
 
 ## 資料字典
 

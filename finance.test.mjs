@@ -6,6 +6,7 @@ import {
   testClient,
   runURL,
   mockId,
+  readId,
   mockGoogle,
 } from "./finance.fixture.mjs";
 import { buildReader } from "./finance-script/execution/build.mjs";
@@ -943,6 +944,101 @@ let editorSheets;
   );
 }
 
+async function checkReadOnly(execute, change) {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROME || "/usr/bin/chromium",
+  });
+  try {
+    const p = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      serviceWorkers: "block",
+      reducedMotion: "reduce",
+    });
+    p.setDefaultTimeout(4500);
+    await p.clock.setFixedTime(new Date("2032-02-20T03:00:00Z"));
+    await p.route("https://**/*", (r) => r.abort());
+    await mockGoogle(p);
+    const calls = [];
+    await p.route("https://script.googleapis.com/**", (route) => {
+      const request = route.request();
+      assert.equal(request.url(), runURL(readId));
+      assert(request.headers().authorization === "Bearer " + token);
+      const body = request.postDataJSON();
+      const q = command(body);
+      assert.equal(q.action, "dashboard");
+      calls.push(q.month);
+      return route.fulfill({
+        json: { done: true, response: { result: execute(body.parameters[0]) } },
+        headers: { "Access-Control-Allow-Origin": "http://localhost:3003" },
+      });
+    });
+    await p.goto("http://localhost:3003/adam_os/#/finance");
+    const click = (name) =>
+      p.getByRole("button", { name, exact: true }).click();
+    const see = (text) => p.getByText(text, { exact: true }).first().waitFor();
+    await click("連線");
+    await p.locator("input[type=password]").fill(credential);
+    await click("確認連線");
+    await see("已連線");
+    for (const [name, expected] of [
+      ["總覽", "資產趨勢資料不足"],
+      ["分析", "NT$ 74"],
+      ["預算", "1 天"],
+      ["帳戶", "NT$ 926"],
+      ["對帳", "尚未連線秘書長。發票與帳單比對結果會顯示在這裡。"],
+      ["顧問", "資料不足"],
+    ]) {
+      await p.getByRole("navigation").getByText(name, { exact: true }).click();
+      await see(expected);
+      await see("Google 試算表 · 唯讀驗收");
+      if (name === "預算")
+        assert.equal(await p.locator(".fBig").innerText(), "資料不足");
+      if (name === "帳戶")
+        await p
+          .locator(".pfRow")
+          .filter({ hasText: "測試錢包" })
+          .getByText("NT$ 926")
+          .waitFor();
+      if (name === "顧問")
+        assert.equal(await p.locator(".reviewScore").innerText(), "資料不足");
+      assert.equal(
+        await p
+          .getByRole("button", { name: /編輯|新增|登錄|確認建立|修改/ })
+          .count(),
+        0,
+      );
+      assert(
+        await p.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      await p.screenshot({ path: "shots/readonly-" + name + ".png" });
+    }
+    assert.deepEqual(calls, ["2032-02"]);
+    await click("分析");
+    change();
+    await click("更新");
+    await see("NT$ 81");
+    await click("帳戶");
+    await see("NT$ 919");
+    await click("上個月");
+    await see("該月無資料");
+    await click("總覽");
+    await see("該月無交易");
+    await click("下個月");
+    await see("已連線");
+    await click("鎖定");
+    await see("已鎖定");
+    assert.equal(await p.locator(".fAsset").count(), 0);
+    assert.deepEqual(calls, ["2032-02", "2032-02", "2032-01", "2032-02"]);
+    console.log(
+      "Read-only Chromium: generated executable, six tabs, missing data, refresh, month switch and lock OK",
+    );
+  } finally {
+    await browser.close();
+  }
+}
+
 // The real two-file API executable, backed only by a virtual Sheets v4 service.
 {
   const manifest = JSON.parse(
@@ -1063,8 +1159,13 @@ let editorSheets;
   assert.equal(feb.transactions[0].amount, 74);
   assert.equal(feb.transactions[0].impact, 74);
   assert.equal(feb.accounts[0].balance, 926);
-  tables.get("明細")[1][5] = 81;
-  tables.get("帳戶")[1][5] = 919;
+  const updateFixture = () => {
+    tables.get("明細")[1][5] = 81;
+    tables.get("帳戶")[1][5] = 919;
+  };
+  if (process.env.FINANCE_READONLY_BROWSER === "1")
+    await checkReadOnly(ctx.financeRead, updateFixture);
+  else updateFixture();
   const changed = run(february).data;
   assert.equal(changed.transactions[0].amount, 81);
   assert.equal(changed.accounts[0].balance, 919);
