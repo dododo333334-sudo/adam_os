@@ -188,7 +188,10 @@ try {
     });
     if (width === 390) await p.clock.install();
     await p.goto(url);
-    await p.locator('.quick[href="#/fitness"]').click();
+    await p
+      .getByRole("button", { name: "健康管理" })
+      .click()
+      .then(() => p.locator('.folder-tools a[href="#/fitness"]').click());
     await p.locator(".fit").waitFor();
     assert.equal(
       await p.locator(".fitStart").getAttribute("href"),
@@ -467,11 +470,15 @@ try {
     await p.keyboard.press("Shift+Tab");
     assert(await p.evaluate(() => !!document.querySelector(":focus-visible")));
     await click("首頁");
-    await p.locator(".hero").waitFor();
+    await p.locator(".folders").waitFor();
     if (connected) {
       revoked = false;
       incomplete = false;
-      const enter = () => p.locator('.quick[href="#/fitness"]').click();
+      const enter = () =>
+        p
+          .getByRole("button", { name: "健康管理" })
+          .click()
+          .then(() => p.locator('.folder-tools a[href="#/fitness"]').click());
       const loaded = () =>
         p
           .getByText(/測試課表/)
@@ -557,7 +564,7 @@ try {
       await p.reload();
       await loaded();
       await click("首頁");
-      await p.locator(".hero").waitFor();
+      await p.locator(".folders").waitFor();
       const count = calls;
       await enter();
       await loaded();

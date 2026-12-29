@@ -18,7 +18,6 @@ import {
   Settings,
   Moon,
   Sun,
-  CalendarDays,
   ChevronRight,
   Plus,
   Pencil,
@@ -44,7 +43,7 @@ import {
   type State,
 } from "./model";
 import { Editor } from "./Editor";
-import { Summaries } from "./api";
+
 import { Sheet, Sort, Button } from "./ui";
 import "./style.css";
 import { Fitness, fitnessTabs, fitnessIcons } from "./Fitness";
@@ -81,6 +80,7 @@ function Badge({ x }: { x: Group }) {
 function App() {
   const [s, set] = useState(read),
     [page, P] = useState(currentPage),
+    [folder, openFolder] = useState(""),
     [mode, M] = useState(""),
     [edit, E] = useState<Group | Tool>(),
     [query, Q] = useState(""),
@@ -99,6 +99,7 @@ function App() {
       m.removeEventListener("change", fn);
     };
   }, []);
+  const folderButton = useRef<HTMLButtonElement>(null);
   const categoryBar = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (page === 1) {
@@ -133,6 +134,7 @@ function App() {
         "",
         location.pathname + location.search + routes[i],
       );
+    openFolder("");
     P(i);
     F(f);
     Q("");
@@ -141,6 +143,7 @@ function App() {
   }
   useEffect(() => {
     const sync = () => {
+      openFolder("");
       P(currentPage());
       F("");
       Q("");
@@ -222,8 +225,9 @@ function App() {
       </button>
     );
   }
-  const h = date.getHours();
+  const selected = groups.find((g) => g.id === folder);
   const visible = tools.filter((t) => !t.hidden);
+  const children = visible.filter((t) => t.cat === folder);
   const results = visible.filter((t) =>
     (
       t.name +
@@ -420,63 +424,60 @@ function App() {
           <Fitness tab={page - 4} tool={entry} date={date} home={() => go(0)} />
         ) : page === 0 ? (
           <>
-            <div className="hero">
-              <h1>{h < 12 ? "早安" : h < 18 ? "午安" : "晚安"}，Adam</h1>
-              <div className="flex items-center gap-2">
-                <CalendarDays />
-                {date.getFullYear()} 年 {date.getMonth() + 1} 月{" "}
-                {date.getDate()} 日　星期{"日一二三四五六"[date.getDay()]}
-              </div>
-            </div>
-            <Summaries />
-            <div className="bar section">
-              <h2>常用工具</h2>
-              <button onClick={() => M("編輯常用工具")}>
-                <Pencil />
-                編輯
-              </button>
-            </div>
-            <div className="favorites">
-              {fav.filter((t) => !t.hidden).map((t) => launch(t, true))}
-              {!fav.some((t) => !t.hidden) && (
-                <Button className="panel" onClick={() => M("編輯常用工具")}>
+            <h1 className="sr-only">工具分類</h1>
+            <div className="folders">
+              {groups.map((g) => (
+                <button
+                  type="button"
+                  key={g.id}
+                  aria-haspopup="dialog"
+                  className="folder panel"
+                  style={{ "--tone": colors[g.color] } as CSSProperties}
+                  onClick={(e) => {
+                    folderButton.current = e.currentTarget;
+                    openFolder(g.id);
+                  }}
+                >
+                  <Badge x={g} />
+                  <strong>{g.name}</strong>
+                  <ChevronRight />
+                </button>
+              ))}
+              {!groups.length && (
+                <Button className="panel" onClick={() => add(true)}>
                   <Plus />
-                  加入常用工具
+                  新增分類
                 </Button>
               )}
             </div>
-            <div className="bar section">
-              <h2>工具分類</h2>
-              <button onClick={() => go(1)}>
-                全部工具
-                <ChevronRight />
-              </button>
-            </div>
-            <div className="categories">
-              {groups.map((g) => (
-                <section className="panel category" key={g.id}>
-                  <button className="heading" onClick={() => go(1, g.id)}>
-                    <Badge x={g} />
-                    <strong className="truncate">{g.name}</strong>
-                    <ChevronRight />
-                  </button>
-                  {g.id === "g1" && (
+            {selected && !edit && (
+              <Sheet
+                title={selected.name}
+                close={() => openFolder("")}
+                returnFocus={folderButton}
+              >
+                <div className="folder-tools">
+                  {selected.id === "g1" && (
                     <a className="row" href="#/finance">
-                      <span className="badge">
+                      <span
+                        className="badge"
+                        style={
+                          { "--tone": colors[selected.color] } as CSSProperties
+                        }
+                      >
                         <ChartPie />
                       </span>
                       財務中心
                       <ChevronRight />
                     </a>
                   )}
-                  {visible.filter((t) => t.cat === g.id).map((t) => launch(t))}
-                </section>
-              ))}
-              <button className="new" onClick={() => add(true)}>
-                <Plus />
-                新增分類
-              </button>
-            </div>
+                  {children.map((t) => launch(t))}
+                  {!children.length && selected.id !== "g1" && (
+                    <p>這個分類目前沒有可顯示的工具。</p>
+                  )}
+                </div>
+              </Sheet>
+            )}
           </>
         ) : (
           <>
@@ -499,6 +500,29 @@ function App() {
               settings
             ) : (
               <>
+                {page === 1 && !filter && (
+                  <>
+                    <div className="bar section">
+                      <h2>常用工具</h2>
+                      <button onClick={() => M("編輯常用工具")}>
+                        <Pencil />
+                        編輯
+                      </button>
+                    </div>
+                    <div className="favorites">
+                      {fav.filter((t) => !t.hidden).map((t) => launch(t, true))}
+                      {!fav.some((t) => !t.hidden) && (
+                        <Button
+                          className="panel"
+                          onClick={() => M("編輯常用工具")}
+                        >
+                          <Plus />
+                          加入常用工具
+                        </Button>
+                      )}
+                    </div>
+                  </>
+                )}
                 {page === 2 ? (
                   <input
                     autoFocus

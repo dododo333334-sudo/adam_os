@@ -18,10 +18,12 @@ import type { ReactNode } from "react";
 export { Button } from "./button";
 export function Sheet({
   title,
+  returnFocus,
   close,
   children,
 }: {
   title: string;
+  returnFocus?: React.RefObject<HTMLButtonElement | null>;
   close: () => void;
   children: ReactNode;
 }) {
@@ -29,7 +31,19 @@ export function Sheet({
     <Dialog.Root open onOpenChange={close}>
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
-        <Dialog.Content aria-describedby={undefined} className="sheet">
+        <Dialog.Content
+          onCloseAutoFocus={(event) => {
+            if (
+              returnFocus?.current?.isConnected &&
+              !document.querySelector('[role="dialog"]')
+            ) {
+              event.preventDefault();
+              returnFocus.current.focus();
+            }
+          }}
+          aria-describedby={undefined}
+          className="sheet"
+        >
           <div className="bar">
             <Dialog.Title>{title}</Dialog.Title>
             <Dialog.Close aria-label="關閉">
