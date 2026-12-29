@@ -605,6 +605,18 @@ nav[aria-label="財務中心"] button:disabled {
   width: 100%;
   border-radius: 14px;
 }
+.finance .finCheck {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.finance .finCheck:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
 .finance .finSafety {
   text-align: center;
   margin: 22px auto 6px;

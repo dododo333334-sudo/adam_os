@@ -60,7 +60,19 @@ const errors = {
   marker: "無法辨識出勤標記，請核對格式。",
   conflict: "資料已變更，請核對最新內容。",
   timeout: "連線逾時，請重新連線。",
-  unavailable: "無法取得資料，請檢查連線後重試。",
+  network: "瀏覽器未收到 Google 回應，請檢查連線。（N1）",
+  response: "Google 回應格式異常，請重新連線。（N2）",
+  service: "Google 服務暫時無法使用，請稍後再試。（G1）",
+  quota: "Google 請求次數已達上限，請稍後再試。（G2）",
+  request: "Google 拒絕請求，請核對部署設定。（G3）",
+  execution: "Google 無法執行指令碼，請核對部署版本。（G4）",
+  scriptRuntime: "指令碼執行時發生錯誤。（G8）",
+  account: "請核對 Google 帳號與 FINANCE_USER。（P1）",
+  backend: "財務服務回報錯誤，請核對指令碼設定。（S0）",
+  entry: "找不到 financeRead，請核對部署版本。（G5）",
+  scriptAuth: "指令碼需要授權，請核對部署的權限範圍。（G6）",
+  scriptSyntax: "指令碼無法啟動，請核對程式版本。（G7）",
+  unavailable: "無法取得資料，請重新連線。（N0）",
 };
 export function message(error: unknown) {
   return error instanceof Error && Object.hasOwn(errors, error.message)
@@ -96,12 +108,39 @@ async function post<T>(
     throw Error("permission");
   if (!editable && !["month", "dashboard"].includes(body.action))
     throw Error("permission");
+  const raw = await execute(JSON.stringify(body), signal);
+  if (Object.hasOwn(raw, "error")) {
+    const code = raw.error;
+    if (
+      typeof code !== "string" ||
+      !Object.hasOwn(errors, code) ||
+      code === "unavailable"
+    )
+      throw Error("backend");
+    throw Error(code);
+  }
+  const result = reply.safeParse(raw.data);
+  if (!result.success) throw Error("schema");
+  return result.data;
+}
+// The pinned editor checks the owner, then rejects {} before key verification,
+// locking, or any Sheets call. Never treat this as an unlocked session.
+export async function checkEditor(signal: AbortSignal) {
+  if (!configured || !journalMode) throw Error("deployment");
+  const raw = await execute("{}", signal);
+  if (raw.error === "unauthorized") throw Error("account");
+  if (raw.error === "unavailable") throw Error("backend");
+  if (raw.error !== "invalid" || Object.hasOwn(raw, "data"))
+    throw Error("deployment");
+}
+async function execute(payload: string, signal: AbortSignal) {
   const auth = authorization();
   const controller = new AbortController();
   const cancel = () => controller.abort();
   signal.throwIfAborted();
   signal.addEventListener("abort", cancel);
   const timeout = setTimeout(cancel, journalMode ? 30000 : 12000);
+  let received = false;
   try {
     const res = await fetch(endpoint, {
       method: "POST",
@@ -112,24 +151,55 @@ async function post<T>(
       headers: { "Content-Type": "application/json", Authorization: auth },
       body: JSON.stringify({
         function: "financeRead",
-        parameters: [JSON.stringify(body)],
+        parameters: [payload],
         devMode: false,
       }),
       signal: controller.signal,
     });
+    received = true;
     if (res.status === 401) throw Error("expired");
     if (res.status === 403) throw Error("permission");
     if (res.status === 404) throw Error("deployment");
-    if (!res.ok) throw Error("unavailable");
+    if (res.status === 429) throw Error("quota");
+    if (res.status >= 500) throw Error("service");
+    if (!res.ok) throw Error("request");
     const operation = await res.json();
-    if (operation.error)
-      throw Error(
-        operation.error.code === 7
-          ? "permission"
-          : operation.error.code === 16
-            ? "expired"
-            : "unavailable",
-      );
+    if (operation?.error) {
+      // Use only fixed categories. Never surface or persist Google exception text.
+      const detail = operation.error.details?.[0];
+      const reason = [operation.error.message, detail?.errorMessage]
+        .filter((s) => typeof s === "string")
+        .join(" ");
+      if (
+        /script function not found|function (?:financeRead )?not found|找不到指令碼函式/i.test(
+          reason,
+        )
+      )
+        throw Error("entry");
+      if (
+        /authorization is required|requires authorization|insufficient authentication scopes|required permissions|需要授權|必須授權/i.test(
+          reason,
+        )
+      )
+        throw Error("scriptAuth");
+      if (
+        detail?.errorType === "SyntaxError" ||
+        /SyntaxError:|語法錯誤/.test(reason)
+      )
+        throw Error("scriptSyntax");
+      if (
+        ["ReferenceError", "TypeError", "RangeError"].includes(
+          detail?.errorType,
+        )
+      )
+        throw Error("scriptRuntime");
+      const code = operation.error.code;
+      if (code === 7) throw Error("permission");
+      if (code === 16) throw Error("expired");
+      if (code === 8) throw Error("quota");
+      if (code === 14) throw Error("service");
+      throw Error("execution");
+    }
     if (
       operation.done !== true ||
       typeof operation.response?.result !== "string"
@@ -146,18 +216,13 @@ async function post<T>(
     )
       throw Error("deployment");
     if (authorization() !== auth) throw Error("expired");
-    if (typeof raw?.error === "string" && Object.hasOwn(errors, raw.error))
-      throw Error(raw.error);
-    const result = reply.safeParse(raw.data);
-    if (!result.success) throw Error("schema");
-    return result.data;
+    return raw as { error?: unknown; data?: unknown };
   } catch (e) {
     if (controller.signal.aborted) throw Error("timeout");
-    throw Error(
-      e instanceof Error && Object.hasOwn(errors, e.message)
-        ? e.message
-        : "unavailable",
-    );
+    if (!received) throw Error("network");
+    if (e instanceof Error && Object.hasOwn(errors, e.message))
+      throw Error(e.message);
+    throw Error("response");
   } finally {
     clearTimeout(timeout);
     signal.removeEventListener("abort", cancel);

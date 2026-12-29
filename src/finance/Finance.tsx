@@ -25,6 +25,7 @@ import {
   liveLedger,
   sandbox,
   fetchDashboard,
+  checkEditor,
   commit,
   message,
   type Dashboard,
@@ -113,7 +114,7 @@ export function Finance({
       alive = false;
     };
   }, [attempt]);
-  async function connectGoogle() {
+  async function connectGoogle(checkOnly = false) {
     if (sdk === "failed") {
       setSdk("loading");
       retry((x) => x + 1);
@@ -127,6 +128,13 @@ export function Finance({
     try {
       await authorizeGoogle(task.signal, () => lock(expiredMessage));
       if (task.signal.aborted) return;
+      if (checkOnly) {
+        set("檢查 Google 連線中…");
+        await checkEditor(task.signal);
+        if (!task.signal.aborted)
+          lock("Google 帳號與編輯服務正常，尚未驗證金鑰。（P0）");
+        return;
+      }
       set("等待財務金鑰");
       open(true);
     } catch (error) {
@@ -230,6 +238,7 @@ export function Finance({
     active.current = request;
 
     set(mutation ? "儲存中…" : fresh ? "金鑰驗證中…" : "載入中…");
+    let committed = false;
     try {
       let warning = "";
       if (mutation) {
@@ -259,6 +268,7 @@ export function Finance({
                 );
             } else throw e;
           }
+          committed = !warning;
         } catch (error) {
           if (
             !(error instanceof Error) ||
@@ -291,11 +301,23 @@ export function Finance({
       if (active.current !== request || (!fresh && sessionKey() !== key))
         return;
       lock(
-        mutation &&
-          error instanceof Error &&
-          ["unavailable", "timeout"].includes(error.message)
-          ? "無法確認儲存結果，請重新連線核對後再操作。"
-          : message(error),
+        committed
+          ? "已儲存，但重新讀取失敗。請重新連線核對，勿重複送出。"
+          : mutation &&
+              error instanceof Error &&
+              [
+                "unavailable",
+                "timeout",
+                "network",
+                "response",
+                "execution",
+                "service",
+                "backend",
+                "quota",
+                "request",
+              ].includes(error.message)
+            ? "無法確認儲存結果，請重新連線核對，勿重複送出。"
+            : message(error),
         error instanceof Error && error.message === "unauthorized",
       );
     }
@@ -550,11 +572,20 @@ export function Finance({
             <Button
               variant="primary"
               disabled={!month || verifying || sdk === "loading"}
-              onClick={connectGoogle}
+              onClick={() => connectGoogle()}
             >
               <Link2 />
               {expired ? "重新授權" : sdk === "failed" ? "重試載入" : "連線"}
             </Button>
+          )}
+          {configured && journalMode && !busy && sdk === "ready" && (
+            <button
+              className="finCheck"
+              disabled={verifying}
+              onClick={() => connectGoogle(true)}
+            >
+              檢查 Google 連線
+            </button>
           )}
         </section>
       )}

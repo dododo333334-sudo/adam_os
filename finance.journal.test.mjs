@@ -137,6 +137,26 @@ export async function testJournal({ api, properties, run, ctx, credential }) {
   properties.FINANCE_ENVIRONMENT = "LIVE_EDIT";
   properties.FINANCE_SETTINGS_ACTIONS +=
     ",saveEntry,deleteEntry,restoreEntry,saveDay";
+  // A connection check must never reach the lock or the Sheets service.
+  const lock = ctx.LockService,
+    sheets = ctx.Sheets;
+  let accesses = 0;
+  try {
+    ctx.LockService = ctx.Sheets = new Proxy(
+      {},
+      {
+        get() {
+          accesses++;
+          throw Error("unexpected access");
+        },
+      },
+    );
+    assert.deepEqual(run({}), { source: "adam-journal-v1", error: "invalid" });
+    assert.equal(accesses, 0);
+  } finally {
+    ctx.LockService = lock;
+    ctx.Sheets = sheets;
+  }
   assert.equal(call("dashboard").source, "adam-journal-v1");
   assert.equal(
     call("saveEntry", change({ ...data, amount: -1 })).error,
@@ -257,6 +277,9 @@ async function browserCheck(execute, key) {
       await p.clock.setFixedTime(new Date("2032-02-20T03:00:00Z"));
       await p.route("https://**/*", (r) => r.abort());
       await mockGoogle(p);
+      let checking = true,
+        attempts = 0,
+        simulation = false;
       await p.route("https://script.googleapis.com/**", (route) => {
         const req = route.request();
         assert.equal(
@@ -265,7 +288,27 @@ async function browserCheck(execute, key) {
         );
         assert.equal(req.headers().authorization, "Bearer " + token);
         const body = req.postDataJSON();
-        command(body);
+        const payload = command(body);
+        if (checking) {
+          attempts++;
+          assert.deepEqual(payload, {});
+          assert.deepEqual(body.parameters, ["{}"]);
+          if (simulation)
+            return route.fulfill({
+              json: {
+                done: true,
+                error: {
+                  code: 3,
+                  details: [
+                    {
+                      errorMessage:
+                        "Script function not found: financeRead private-sentinel",
+                    },
+                  ],
+                },
+              },
+            });
+        }
         return route.fulfill({
           json: {
             done: true,
@@ -278,6 +321,35 @@ async function browserCheck(execute, key) {
       const click = (name) =>
         p.getByRole("button", { name, exact: true }).click();
       const see = (s) => p.getByText(s, { exact: true }).first().waitFor();
+      const test = p.getByRole("button", {
+        name: "檢查 Google 連線",
+        exact: true,
+      });
+      await test.focus();
+      await p.keyboard.press("Enter");
+      await see("Google 帳號與編輯服務正常，尚未驗證金鑰。（P0）");
+      assert.equal(attempts, 1);
+      assert.equal(
+        await p.locator("input[type=password],.journalActions").count(),
+        0,
+      );
+      assert(
+        await p.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      if (width === 390 || width === 1440) {
+        simulation = true;
+        await test.click();
+        await see("找不到 financeRead，請核對部署版本。（G5）");
+        assert.equal(attempts, 2);
+        assert(
+          !(await p.locator("body").innerText()).includes("private-sentinel"),
+        );
+        await p.screenshot({ path: "shots/check-" + width + ".png" });
+        simulation = false;
+      }
+      checking = false;
       await click("連線");
       await p.locator("input[type=password]").fill(key);
       await click("確認連線");
