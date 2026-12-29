@@ -1,8 +1,15 @@
 import { inbox } from "./review";
 import { portfolio, type Update } from "./portfolio";
 import { z } from "zod";
-import { authorization, expiredMessage } from "./oauth";
-const ledgerDeployment = import.meta.env.VITE_FINANCE_LIVE_DEPLOYMENT_ID;
+import {
+  authorization,
+  expiredMessage,
+  editorDeployment,
+  journalMode,
+} from "./oauth";
+export { journalMode };
+const ledgerDeployment =
+  editorDeployment || import.meta.env.VITE_FINANCE_LIVE_DEPLOYMENT_ID;
 export const liveLedger = Boolean(ledgerDeployment);
 const deployment =
   ledgerDeployment || import.meta.env.VITE_FINANCE_DEPLOYMENT_ID;
@@ -14,6 +21,7 @@ export const sandbox =
   deployment === "financeMock" &&
   (typeof window === "undefined" ||
     window.location.origin === "http://localhost:3002");
+export const editable = journalMode || sandbox;
 export const configured =
   sandbox ||
   (typeof deployment === "string" &&
@@ -34,17 +42,23 @@ const errors = {
   expired: expiredMessage,
   cancelled: "已取消 Google 授權。",
   google: "無法開啟 Google 授權，請確認網路及彈出式視窗設定。",
-  scope: "Google 授權範圍不符，請確認僅授予試算表唯讀與電子郵件權限。",
+  scope: journalMode
+    ? "請確認已授予試算表編輯與電子郵件權限。"
+    : "Google 授權範圍不符，請確認僅授予試算表唯讀與電子郵件權限。",
   permission: "沒有查詢權限，請核對 Google 帳號與財務服務設定。",
-  deployment: "財務服務版本不符，請確認唯讀部署。",
-  timezone: "試算表時區不相容，請核對唯讀服務版本。",
+  deployment: "財務服務版本不符，請確認部署版本。",
+  timezone: "試算表時區不相容，請核對服務版本。",
   invalid: "內容不符規則，請核對欄位。",
+  settings: "無法驗證財務設定表，已停止寫入。",
+  protected: "這筆資料包含受保護的欄位或無法配對，請先核對。",
+  uncertain: "無法確認寫入結果。請重新連線並核對帳本，勿重複送出。",
+  duplicate: "可能已記帳，請先核對。",
   busy: "其他操作進行中，請稍後重試。",
   unauthorized: "身分或金鑰驗證失敗，請重新連線。",
   schema: "欄位或格式不合，請核對試算表。",
   missing: "缺少必要分頁，請核對試算表。",
   marker: "無法辨識出勤標記，請核對格式。",
-  conflict: "設定版本衝突，請重新讀取。",
+  conflict: "資料已變更，請核對最新內容。",
   timeout: "連線逾時，請重新連線。",
   unavailable: "無法取得資料，請檢查連線後重試。",
 };
@@ -59,15 +73,35 @@ async function post<T>(
   signal: AbortSignal,
 ) {
   if (!configured) throw Error("unavailable");
-  if (liveLedger && body.action !== "dashboard") throw Error("permission");
-  if (!sandbox && !["month", "dashboard"].includes(body.action))
+  if (
+    journalMode &&
+    ![
+      "dashboard",
+      "saveBudget",
+      "saveGoal",
+      "confirmFixed",
+      "saveAccount",
+      "saveCard",
+      "saveBill",
+      "saveLoan",
+      "savePayment",
+      "saveEntry",
+      "deleteEntry",
+      "restoreEntry",
+      "saveDay",
+    ].includes(body.action)
+  )
+    throw Error("permission");
+  if (!journalMode && liveLedger && body.action !== "dashboard")
+    throw Error("permission");
+  if (!editable && !["month", "dashboard"].includes(body.action))
     throw Error("permission");
   const auth = authorization();
   const controller = new AbortController();
   const cancel = () => controller.abort();
   signal.throwIfAborted();
   signal.addEventListener("abort", cancel);
-  const timeout = setTimeout(cancel, 12000);
+  const timeout = setTimeout(cancel, journalMode ? 30000 : 12000);
   try {
     const res = await fetch(endpoint, {
       method: "POST",
@@ -104,7 +138,11 @@ async function post<T>(
     const raw = JSON.parse(operation.response.result);
     if (
       raw?.source !==
-      (liveLedger ? "adam-ledger-readonly-v1" : "adam-sheets-v1")
+      (journalMode
+        ? "adam-journal-v1"
+        : liveLedger
+          ? "adam-ledger-readonly-v1"
+          : "adam-sheets-v1")
     )
       throw Error("deployment");
     if (authorization() !== auth) throw Error("expired");
@@ -179,11 +217,20 @@ const goal = z.strictObject({
 });
 const fixed = z.strictObject({ item: str, category: str, amount: cash });
 const meta = { id: str, revision: num.positive() };
+const rev = z.strictObject({ id: str, expected: str });
 const dashboard = z.strictObject({
   version: z.literal(2),
   timeZone: z.literal("Asia/Taipei"),
   month,
   issues: z.array(str),
+  journal: z
+    .strictObject({
+      deleted: z.array(
+        rev.extend({ day: z.iso.date(), item: str, amount: cash }),
+      ),
+      days: z.array(rev.extend({ day: z.iso.date(), worked: z.boolean() })),
+    })
+    .optional(),
   portfolio: portfolio.optional(),
   inbox: inbox.nullish().catch(null),
   months: z
@@ -218,6 +265,14 @@ const dashboard = z.strictObject({
     .array(
       z.strictObject({
         id: z.string().min(1).optional(),
+        editor: rev
+          .extend({
+            from: str,
+            to: str,
+            note: str,
+            direction: z.enum(["收入", "支出"]),
+          })
+          .optional(),
         day: z.iso.date(),
         kind: z.enum(["收入", "支出", "內部移轉"]),
         account: str,
@@ -236,7 +291,30 @@ export type Entry = NonNullable<Dashboard["transactions"]>[number];
 export type Goal = NonNullable<Dashboard["goals"]>[number];
 export type Cap = Dashboard["months"][number]["limits"][number];
 export type Fixed = z.infer<typeof fixed>;
+export type JournalChange = {
+  action: "saveEntry" | "deleteEntry" | "restoreEntry" | "saveDay";
+  rule: {
+    request: string;
+    id: string;
+    expected: string;
+    confirmed: boolean;
+    data:
+      | null
+      | { day: string; worked: boolean }
+      | {
+          day: string;
+          kind: string;
+          account: string;
+          to: string;
+          category: string;
+          item: string;
+          amount: number;
+          note: string;
+        };
+  };
+};
 export type Mutation =
+  | JournalChange
   | Update
   | { action: "saveBudget"; rule: z.infer<typeof rule> }
   | {
@@ -255,7 +333,12 @@ export function fetchDashboard(
 ) {
   return post(
     { action: "dashboard", month: month.parse(value), key },
-    dashboard.refine((d) => d.month === value && d.months[0].month === value),
+    dashboard.refine(
+      (d) =>
+        (!journalMode || !!d.journal) &&
+        d.month === value &&
+        d.months[0].month === value,
+    ),
     signal,
   );
 }
@@ -265,6 +348,16 @@ export function commit(
   key: string,
   signal: AbortSignal,
 ) {
+  if (typeof m.rule.expected === "string")
+    return post(
+      { ...m, month: value, key },
+      z.strictObject({
+        version: z.literal(3),
+        month: z.literal(value),
+        id: z.literal(m.rule.id),
+      }),
+      signal,
+    );
   if (m.action === "saveBudget") return saveBudget(value, m.rule, key, signal);
   return post(
     { ...m, month: value, key },

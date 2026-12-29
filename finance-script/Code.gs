@@ -562,7 +562,8 @@ function transactions_(ss, start, end) {
     "誰付的",
   ]);
   const result = [];
-  for (const [date, account, type, category, item, amount, note] of rows) {
+  for (const row of rows) {
+    const [date, account, type, category, item, amount, note] = row;
     require_(date instanceof Date && Number.isFinite(date.getTime()), "schema");
     const day = Utilities.formatDate(date, zone, "yyyy-MM-dd");
     if (day.slice(0, 7) < start || day.slice(0, 7) > end) continue;
@@ -588,6 +589,7 @@ function transactions_(ss, start, end) {
       category,
       item,
       amount,
+      ...(row.editor ? { editor:row.editor } : {}),
       ...noteImpact_(note, kind, amount),
       time: date.getTime(),
     });

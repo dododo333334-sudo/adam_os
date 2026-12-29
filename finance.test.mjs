@@ -1244,6 +1244,155 @@ async function checkReadOnly(execute, change, live = false) {
   console.log(
     "Generated executable: one entry point, read-only scopes, Sheets serial dates, identity, permissions and v1/v2 parity OK",
   );
+  // Independent settings executable, virtual services only. No API calls.
+  timezone = "Etc/GMT";
+  tables = serialize(editorSheets);
+  const ledgerBefore = structuredClone(tables);
+  const service = ctx.Sheets.Spreadsheets;
+  const getLedger = service.get,
+    readLedger = service.Values.batchGet;
+  let created = 0,
+    appends = 0,
+    held = false,
+    blocked = false;
+  const rows = new Map();
+  const nameOf = (range) => range.split("!")[0].slice(1, -1);
+  ctx.LockService = {
+    getScriptLock: () => ({
+      tryLock() {
+        if (held || blocked) return false;
+        held = true;
+        return true;
+      },
+      releaseLock() {
+        held = false;
+      },
+    }),
+  };
+  ctx.PropertiesService.getScriptProperties = () => ({
+    getProperties: () => ({ ...properties }),
+    setProperty(name, value) {
+      assert.equal(name, "FINANCE_SETTINGS_ID");
+      properties[name] = value;
+    },
+  });
+  service.create = (book) => {
+    assert(held);
+    created++;
+    for (const s of book.sheets) {
+      rows.set(
+        s.properties.title,
+        s.data?.[0].rowData.map((r) =>
+          r.values.map((v) => Object.values(v.userEnteredValue)[0]),
+        ) ?? [],
+      );
+    }
+    return { spreadsheetId: "settings" };
+  };
+  service.get = (id) =>
+    id === "sandbox"
+      ? getLedger(id)
+      : {
+          spreadsheetId: id,
+          sheets: Array.from(rows.keys(), (title) => ({
+            properties: { title },
+          })),
+        };
+  service.Values.batchGet = (id, args) =>
+    id === "sandbox"
+      ? readLedger(id, args)
+      : {
+          valueRanges: args.ranges.map((range) => ({
+            values: structuredClone(rows.get(nameOf(range))),
+          })),
+        };
+  service.Values.append = (body, id, range, opts) => {
+    assert(held);
+    assert.equal(id, "settings");
+    assert.equal(opts.valueInputOption, "RAW");
+    rows.get(nameOf(range)).push(body.values[0]);
+    appends++;
+    return { updates: { updatedRows: 1 } };
+  };
+  vm.runInContext(await buildReader(true, true), ctx);
+  assert.equal(run(save).error, "permission");
+  properties.FINANCE_SETTINGS_ACTIONS = localActions
+    .split(",")
+    .slice(2)
+    .join(",");
+  assert.equal(run({ ...save, key: key() }).error, "unauthorized");
+  assert.equal(run({ ...save, action: "saveTransaction" }).error, "permission");
+  assert.equal(run({ ...save, rule: { ...rule, base: -1 } }).error, "invalid");
+  assert.equal(run({ ...save, sheetId: "sandbox" }).error, "invalid");
+  blocked = true;
+  assert.equal(run(save).error, "busy");
+  blocked = false;
+  assert.equal(run(full).source, "adam-settings-v1");
+  assert.equal(created, 0);
+  assert.equal(run(save).data.revision, 1);
+  assert.equal(run(save).data.revision, 1);
+  assert.equal(created, 1);
+  assert.equal(appends, 0);
+  assert.equal(
+    run({ ...save, rule: { ...rule, id: "r" + key() } }).error,
+    "conflict",
+  );
+  const update = {
+    ...save,
+    rule: { ...rule, id: "r" + key(), daily: 0, expected: 1 },
+  };
+  assert.equal(run(update).data.revision, 2);
+  assert.equal(run(full).data.months[0].limits[0].amount, 8000);
+  const g = record({ ...goal.rule.data, account: "" });
+  assert.equal(run(g).data.revision, 1);
+  assert.equal(run(g).data.revision, 1);
+  assert.equal(run(full).data.goals.length, 1);
+  assert.equal(
+    run(record({ category: "交通", item: "月票", amount: 500 }, "confirmFixed"))
+      .data.revision,
+    1,
+  );
+  const pref = record(
+    { name: "測試錢包", kind: "信用卡", rank: 1, hidden: false, liquid: false },
+    "saveAccount",
+  );
+  assert.equal(run(pref).data.revision, 1);
+  const cardSettings = record(
+    { ...cdata, name: "測試錢包", debit: "" },
+    "saveCard",
+  );
+  assert.equal(run(cardSettings).data.revision, 1);
+  assert.equal(
+    run(
+      record(
+        { ...bill, card: cardSettings.rule.id, status: "未設定" },
+        "saveBill",
+      ),
+    ).data.revision,
+    1,
+  );
+  const loanSettings = record({ ...ldata, asOf: "2020-01-01" }, "saveLoan");
+  assert.equal(run(loanSettings).data.revision, 1);
+  assert.equal(
+    run(
+      record(
+        { ...payment, loan: loanSettings.rule.id, date: "2021-01-01" },
+        "savePayment",
+      ),
+    ).data.revision,
+    1,
+  );
+  assert.equal(appends, 8);
+  properties.FINANCE_SETTINGS_ID = "sandbox";
+  assert.equal(run(update).error, "permission");
+  assert.deepEqual(tables, ledgerBefore);
+  assert(!held);
+  console.log(
+    "Settings: separate workbook, 8 actions, lock, replay, conflict and unchanged ledger OK",
+  );
+  vm.runInContext(await buildReader(true, true, true), ctx);
+  const { testJournal } = await import("./finance.journal.test.mjs");
+  await testJournal({ api, properties, run, ctx, credential });
 }
 
 const [reviewLib] = await build({
