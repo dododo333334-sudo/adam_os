@@ -1,3 +1,4 @@
+import { Journal, type JournalPanel } from "./Journal";
 import { Reconcile, Advisor } from "./ReviewPages";
 import { categorized, type Receipt } from "./review";
 import { Accounts } from "./Accounts";
@@ -19,6 +20,8 @@ import {
 import { Button, Sheet } from "../ui";
 import {
   configured,
+  editable,
+  journalMode,
   liveLedger,
   sandbox,
   fetchDashboard,
@@ -60,6 +63,7 @@ export function Finance({
       .format(new Date())
       .slice(0, 7),
   );
+  const [panel, setPanel] = useState<JournalPanel>();
   const [drafts, saveDrafts] = useState<Receipt[]>([]);
   const [searchFirst, wantSearch] = useState(false);
   const [section, setSection] = useState(0);
@@ -141,6 +145,7 @@ export function Finance({
       show(null);
       saveDrafts([]);
       open(false);
+      setPanel(undefined);
       setEdit(undefined);
       tell("");
       set(configured ? reason : "尚未設定連線");
@@ -197,6 +202,7 @@ export function Finance({
     }
   }
   useEffect(() => {
+    setPanel(undefined);
     setEdit(undefined);
     wantSearch(false);
     if (dialog) lock("尚未連線");
@@ -214,6 +220,7 @@ export function Finance({
     show(null);
     saveDrafts([]);
     open(false);
+    setPanel(undefined);
     setEdit(undefined);
     if (!key || !/^\d{4}-\d\d$/.test(value)) {
       lock("尚未連線");
@@ -227,11 +234,37 @@ export function Finance({
       let warning = "";
       if (mutation) {
         try {
-          await commit(value, mutation, key, request.signal);
+          try {
+            await commit(value, mutation, key, request.signal);
+          } catch (e) {
+            if (
+              e instanceof Error &&
+              e.message === "duplicate" &&
+              mutation.action === "saveEntry" &&
+              !request.signal.aborted &&
+              sessionKey() === key
+            ) {
+              if (
+                !window.confirm(
+                  "帳本已有相近的日期、項目、發票或金額。確認是另一筆交易，仍要新增或修改嗎？",
+                )
+              ) {
+                warning = "已取消儲存，請核對相近交易。";
+              } else if (!request.signal.aborted && sessionKey() === key)
+                await commit(
+                  value,
+                  { ...mutation, rule: { ...mutation.rule, confirmed: true } },
+                  key,
+                  request.signal,
+                );
+            } else throw e;
+          }
         } catch (error) {
           if (
             !(error instanceof Error) ||
-            !["invalid", "conflict", "busy"].includes(error.message)
+            !["invalid", "conflict", "busy", "protected", "duplicate"].includes(
+              error.message,
+            )
           )
             throw error;
           warning = message(error);
@@ -245,6 +278,7 @@ export function Finance({
         return;
       if (fresh) startSession(key);
       if (warning) tell(warning);
+      else if (mutation && journalMode) tell("已儲存並更新帳本");
       show(reply);
       set(
         reply.months[0].days !== null ||
@@ -335,11 +369,15 @@ export function Finance({
                 ? "••••"
                 : "NT$ " + Math.round(n).toLocaleString("zh-TW"),
           edit: setEdit,
+          openEntry:
+            journalMode && !hidden
+              ? (row: import("./client").Entry) => setPanel({ row })
+              : undefined,
           go,
         }
       : null;
   return (
-    <div className={"finance" + (sandbox ? "" : " finRead")}>
+    <div className={"finance" + (editable ? "" : " finRead")}>
       <div className="bar fitTop">
         <button onClick={home}>
           <ArrowLeft />
@@ -414,7 +452,11 @@ export function Finance({
       {!dialog && notice && <p role="alert">{notice}</p>}
       {data && !sandbox && (
         <p className="financeReadonly">
-          {liveLedger ? "正式帳本 · 唯讀" : "Google 試算表 · 唯讀驗收"}
+          {journalMode
+            ? "共用帳本 · 可編輯"
+            : liveLedger
+              ? "正式帳本 · 唯讀"
+              : "Google 試算表 · 唯讀驗收"}
         </p>
       )}
       {props ? (
@@ -460,6 +502,14 @@ export function Finance({
               submit={(m) => load(month, sessionKey(), m)}
             />
           )}
+          {journalMode && !hidden && props.d.journal && (
+            <Journal
+              d={props.d}
+              panel={panel}
+              setPanel={setPanel}
+              submit={(m) => load(month, sessionKey(), m)}
+            />
+          )}
           {edit && !hidden && (
             <Editor
               edit={edit}
@@ -490,9 +540,11 @@ export function Finance({
                   ? "準備 Google 授權服務…"
                   : busy
                     ? "請稍候，完成驗證後會自動更新。"
-                    : liveLedger
-                      ? "使用本人 Google 帳號授權，再輸入財務金鑰。Google 會授予電子郵件地址及所有試算表的唯讀權限。財務中心只讀取指定帳本。"
-                      : "使用隔離測試帳號授權，再以財務金鑰或裝置解鎖。授權範圍包含電子郵件地址及該帳號可檢視的所有試算表。"}
+                    : journalMode
+                      ? "使用本人 Google 帳號與財務金鑰連線。Google 將授予電子郵件及所有試算表的讀寫權限。財務中心只操作指定帳本與財務設定表。"
+                      : liveLedger
+                        ? "使用本人 Google 帳號授權，再輸入財務金鑰。Google 會授予電子郵件地址及所有試算表的唯讀權限。財務中心只讀取指定帳本。"
+                        : "使用隔離測試帳號授權，再以財務金鑰或裝置解鎖。授權範圍包含電子郵件地址及該帳號可檢視的所有試算表。"}
           </p>
           {configured && !busy && (
             <Button
@@ -507,7 +559,8 @@ export function Finance({
         </section>
       )}
       <p className="finSafety">
-        {sandbox ? "模擬資料" : "唯讀"} · 30 分鐘後自動鎖定
+        {sandbox ? "模擬資料" : journalMode ? "與秘書長共用帳本" : "唯讀"} · 30
+        分鐘後自動鎖定
       </p>
       {connected && (
         <button className="mx-auto" onClick={() => lock("尚未連線", true)}>
@@ -565,9 +618,11 @@ export function Finance({
               />
             </label>
             <p>
-              {liveLedger
-                ? "已取得 Google 授權。請輸入財務金鑰以唯讀方式開啟帳本。"
-                : "已取得 Google 授權。請使用隔離環境的財務金鑰，切勿輸入正式金鑰。"}
+              {journalMode
+                ? "已取得 Google 授權。輸入財務金鑰後即可記帳及編輯設定。"
+                : liveLedger
+                  ? "已取得 Google 授權。請輸入財務金鑰以唯讀方式開啟帳本。"
+                  : "已取得 Google 授權。請使用隔離環境的財務金鑰，切勿輸入正式金鑰。"}
             </p>
             {canEnroll && !saved && (
               <p>成功連線後可選「記住此裝置」，下次使用裝置驗證解鎖。</p>

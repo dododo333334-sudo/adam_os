@@ -48,6 +48,21 @@ Pages 僅在建置步驟接收 VITE_FITNESS_ENDPOINT 公開網址。前端只向
 
 詳見[驗收步驟](finance-script/GOOGLE-ACCEPTANCE.md)、[回應與歷史契約](finance-script/README.md)、[裝置及權限](finance-script/SECURITY.md)。
 
+### 可編輯版（隔離驗收）
+
+[設定與驗收說明](finance-script/EDIT.md)使用獨立編輯部署。保留 scripts.run 與 financeRead，回傳來源必須為 `adam-journal-v1`。登入額外需要使用者確認 Sheets 讀寫範圍。正式站維持原有唯讀契約。
+
+dashboard 增加當月 journal.days、journal.deleted，以及可辨識明細的 editor。新增時用戶端產生全新 id、request，expected 留空，既有資料須回傳之前讀到的 id 和 expected。每次變更均須帶 action、month、key、rule，rule 包含 id、request、expected、data、confirmed。成功收據為 version 3、month、id。伺服器保留操作前後內容，不記錄金鑰或權杖。
+
+| 動作 | data | 寫入範圍 |
+| --- | --- | --- |
+| saveEntry | day、kind、account、to、category、item、amount、note | 明細 A:G。依日期、帳戶、收支、金額、項目及發票識別提示疑似重複。轉帳和信用卡繳款同批寫出兩筆 |
+| deleteEntry | null | 二次確認後清除對應交易的 A:G。保留日期格識別資訊，不刪列 |
+| restoreEntry | null | 二次確認後從操作紀錄還原未遭覆寫的空列 |
+| saveDay | day、worked | 出勤 A:B。拒絕重複日期與跨區間覆寫，不產生外勤獎金 |
+
+conflict 表示舊內容已變更。duplicate 須先由本人核對再送出確認。uncertain 表示無法確認是否完成，不得自動重試。protected 表示涉及公式、家庭欄位、無法配對的轉帳等保護條件。八個版本化設定動作沿用前述資料契約。兩端沒有共用交易鎖，先重新讀取及二次檢查仍無法排除同時寫入。
+
 ### 對帳與發票的模擬契約
 
 現有 dashboard v2 可省略下列欄位，無需改動 Apps Script 部署。現階段僅瀏覽器測試提供 inbox。原帳本不增加欄位，郵件、電子發票與比對仍由秘書長負責。
@@ -61,7 +76,7 @@ Pages 僅在建置步驟接收 VITE_FITNESS_ENDPOINT 公開網址。前端只向
 
 同一付款 ID 不可重複。交易 ID 須一對一，支出類型、日期、帳戶與金額皆須相符。來源已確認且商品完整時直接歸類。折扣按商品原價占比分配，剩餘元數按餘數由大到小分配，同餘數依原順序。依分類及項目彙總，合計須等於付款額。帳戶與對帳保留一筆付款，分析以彙總列取代母交易。排除預算的交易維持排除，特殊預算金額未能確定如何分配時標示待確認。模擬補登的預算影響亦待確認。
 
-正式接入前須先協調秘書長提供穩定 ID、執行狀態及重送防重契約，另驗證舊站相容性。現階段不新增遠端寫入動作或觸發條件。
+正式接入前須先協調秘書長提供穩定 ID、執行狀態及重送防重契約，另驗證秘書長的追加及查重規則。對帳功能暫不新增遠端寫入動作或觸發條件。
 
 ### 顧問計算規則
 

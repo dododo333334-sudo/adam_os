@@ -1,0 +1,78 @@
+.finance .journalActions {
+  position: sticky;
+  bottom: calc(78px + env(safe-area-inset-bottom));
+  width: fit-content;
+  margin: 20px auto;
+  padding: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  border-radius: 22px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: 0 5px 24px #08152618;
+  z-index: 2;
+}
+.journalActions button,
+.journalTypes button {
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.journalActions .primary {
+  background: #116856;
+  color: white;
+  border-radius: 16px;
+}
+.journalPair,
+.journalTypes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.journalPair > * {
+  min-width: 0;
+}
+.journalTypes {
+  grid-template-columns: repeat(3, 1fr) 1.55fr;
+  gap: 3px;
+  background: var(--bg);
+  padding: 4px;
+  border-radius: 15px;
+}
+.journalTypes button {
+  padding: 0 3px;
+  border-radius: 11px;
+}
+.journalTypes button[aria-pressed="true"] {
+  background: var(--card);
+  box-shadow: 0 1px 5px #08152622;
+  font-weight: 650;
+}
+.journalTypes button:disabled {
+  opacity: 0.42;
+}
+.journalForm input.journalAmount[type="number"] {
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.journalForm label {
+  min-width: 0;
+}
+.journalForm .journalPair label {
+  margin: 0;
+}
+.journalForm [role="alert"] {
+  color: var(--red);
+}
+.journalForm .bar {
+  gap: 10px;
+}
+@media (min-width: 900px) {
+  .finance .journalActions {
+    bottom: 20px;
+  }
+}

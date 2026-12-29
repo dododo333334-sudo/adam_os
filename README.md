@@ -68,7 +68,7 @@ GitHub Pages 為公開靜態網站。同一帳號 github.io 底下的專案共�
 
 原網站「財務管理 → 財務中心」沿用 `#/finance`、`#/finance/analysis`、`#/finance/budget`、`#/finance/accounts`。「個人記帳」保留原連結，新增「對帳」`#/finance/reconcile` 與「顧問」`#/finance/advisor`。
 
-請依 [Google 隔離實機驗收指南](finance-script/GOOGLE-ACCEPTANCE.md) 產生唯一入口的 API 執行檔。GitHub Pages 只在原儲存庫的 main 建置注入正式唯讀 API 的公開部署 ID。一般本機建置未設定時不會要求 Google 授權或顯示範例資料。Google Identity Services Token Model 取得短效權杖後，使用同一把財務金鑰呼叫 scripts.run。正式帳本須另依[正式唯讀設定](finance-script/LIVE.md)建置，隔離版只讀取虛構試算表。所有編輯、確認與寫入功能限本機模擬建置驗收。
+請依 [Google 隔離實機驗收指南](finance-script/GOOGLE-ACCEPTANCE.md) 產生唯一入口的 API 執行檔。GitHub Pages 只在原儲存庫的 main 建置注入正式唯讀 API 的公開部署 ID。一般本機建置未設定時不會要求 Google 授權或顯示範例資料。Google Identity Services Token Model 取得短效權杖後，使用同一把財務金鑰呼叫 scripts.run。正式帳本須另依[正式唯讀設定](finance-script/LIVE.md)建置，隔離版只讀取虛構試算表。[可編輯版](finance-script/EDIT.md)使用獨立的 Google 測試專案與虛構帳本，未在 Pages 啟用。記帳本的既有寫入端是秘書長。
 
 - 總覽先看淨資產、可動用資金與預算餘額。展開「近 12 個月趨勢」才會切換圖表月份，收起時回到查詢月。由待處理事項可進入信用卡、核對付款或展開消費提醒。
 - 「近期交易」的「全部」直接進入分析的「交易查詢」。按日期查看可展開月曆，更多篩選提供分類、收支和帳戶。消費概況仍可從圓環查看各項目。

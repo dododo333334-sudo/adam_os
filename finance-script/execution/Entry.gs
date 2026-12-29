@@ -1,8 +1,17 @@
-// Adam OS · read-only API executable.
+// Adam OS · version-pinned API executable.
 function financeRead(payload) {
   const live = /* LIVE */ false;
-  const source = live ? "adam-ledger-readonly-v1" : "adam-sheets-v1";
+  const settingsEnabled = /* SETTINGS */ false;
+  const editing = /* EDIT */ false;
+  const source = editing
+    ? "adam-journal-v1"
+    : settingsEnabled
+      ? "adam-settings-v1"
+      : live
+        ? "adam-ledger-readonly-v1"
+        : "adam-sheets-v1";
   const summaries = [];
+  const grid = new Map();
   // SHARED_READERS
 
   function readBook_(id, action) {
@@ -31,14 +40,16 @@ function financeRead(payload) {
       "missing",
     );
     const columns = { 明細: "A:I", 帳戶: "A:G", 出勤: "A:B" };
-    const batch = Sheets.Spreadsheets.Values.batchGet(id, {
-      ranges: present.map(
-        (name) => "'" + name + "'" + (live ? "!" + columns[name] : ""),
-      ),
-      majorDimension: "ROWS",
-      valueRenderOption: "UNFORMATTED_VALUE",
-      dateTimeRenderOption: "SERIAL_NUMBER",
-    });
+    const batch = editing
+      ? readGrids_(id, present, columns, grid)
+      : Sheets.Spreadsheets.Values.batchGet(id, {
+          ranges: present.map(
+            (name) => "'" + name + "'" + (live ? "!" + columns[name] : ""),
+          ),
+          majorDimension: "ROWS",
+          valueRenderOption: "UNFORMATTED_VALUE",
+          dateTimeRenderOption: "SERIAL_NUMBER",
+        });
     require_(batch.valueRanges?.length === present.length, "schema");
     const sheets = new Map();
     present.forEach((name, i) => {
@@ -64,6 +75,8 @@ function financeRead(payload) {
               Math.round((result[dateCol] - 25569) * 86400000) - 8 * 3600000,
             );
           }
+          if (editing && index && name === "明細")
+            result.editor = grid.get(name).rows[index - 1]?.editor;
           return result;
         });
         return live && name === "出勤"
@@ -83,11 +96,12 @@ function financeRead(payload) {
     require_(typeof payload === "string" && payload.length < 4096);
     const q = JSON.parse(payload);
     require_(
-      fields_(q, ["action", "month", "key"]) &&
+      (settingsEnabled || fields_(q, ["action", "month", "key"])) &&
         typeof q.month === "string" &&
         monthPattern.test(q.month),
     );
     require_(validKey_(q.key, p.FINANCE_KEY_SHA256), "unauthorized");
+    if (settingsEnabled) return settingsRequest_(p, q);
     const allowed = (p.FINANCE_ACTIONS || "").split(",").map((x) => x.trim());
     require_(
       p.FINANCE_ENVIRONMENT === (live ? "LIVE_READONLY" : "SANDBOX") &&
@@ -118,6 +132,12 @@ function financeRead(payload) {
   } catch (e) {
     const codes = [
       "invalid",
+      "settings",
+      "busy",
+      "duplicate",
+      "uncertain",
+      "protected",
+      "conflict",
       "unauthorized",
       "permission",
       "missing",

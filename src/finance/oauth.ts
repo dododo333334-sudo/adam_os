@@ -1,7 +1,11 @@
 // Public GIS browser identifier, never a client secret.
 export const clientId =
   "131502864873-vmdbssq3sp0sap0j5b31boj7092q4uik.apps.googleusercontent.com";
-const sheets = "https://www.googleapis.com/auth/spreadsheets.readonly";
+export const editorDeployment = import.meta.env.VITE_FINANCE_EDIT_DEPLOYMENT_ID;
+export const journalMode = !!editorDeployment;
+const sheets =
+  "https://www.googleapis.com/auth/spreadsheets" +
+  (journalMode ? "" : ".readonly");
 const email = "https://www.googleapis.com/auth/userinfo.email";
 export const expiredMessage = "Google 授權已過期，請重新授權。";
 type Grant = {

@@ -1,5 +1,5 @@
 import { match, type Receipt } from "./review";
-import { sandbox } from "./client";
+import { editable } from "./client";
 import { useState, type ReactNode } from "react";
 import {
   ArrowDownLeft,
@@ -35,6 +35,7 @@ export type Props = {
   hidden: boolean;
   edit: (e: Edit) => void;
   go: (i: number) => void;
+  openEntry?: (row: Entry) => void;
 };
 const percent = (rate: number | null) =>
   rate === null ? "—" : +(rate * 100).toFixed(1) + "%";
@@ -100,10 +101,12 @@ export function Meter({
   );
 }
 export function Transactions({
+  openEntry,
   rows,
   money,
 }: {
   rows: Entry[];
+  openEntry?: Props["openEntry"];
   money: Props["money"];
 }) {
   return (
@@ -129,6 +132,15 @@ export function Transactions({
               <> · 總額調整 {money(r.budgetDelta)}</>
             )}
           </p>
+          {openEntry &&
+            (r.editor ? (
+              <button onClick={() => openEntry(r)}>
+                <Pencil />
+                編輯明細
+              </button>
+            ) : (
+              <small>請先核對重複紀錄、公式或轉帳配對</small>
+            ))}
         </details>
       ))}
     </>
@@ -256,8 +268,8 @@ function Goals({ p, full = false }: { p: Props; full?: boolean }) {
       action={
         full ? (
           <button
-            hidden={!sandbox}
-            disabled={!sandbox || hidden || !active}
+            hidden={!editable}
+            disabled={!editable || hidden || !active}
             onClick={() => edit({ type: "goal" })}
           >
             <Plus />
@@ -291,8 +303,8 @@ function Goals({ p, full = false }: { p: Props; full?: boolean }) {
                 {full && (
                   <button
                     aria-label={"編輯" + g.name}
-                    hidden={!sandbox}
-                    disabled={!sandbox || hidden}
+                    hidden={!editable}
+                    disabled={!editable || hidden}
                     onClick={() => edit({ type: "goal", goal: g })}
                   >
                     <Pencil />
@@ -350,9 +362,9 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
       action={
         full ? (
           <button
-            hidden={!sandbox}
+            hidden={!editable}
             disabled={
-              !sandbox ||
+              !editable ||
               hidden ||
               d.issues.some((i) => i.startsWith("預算設定"))
             }
@@ -523,7 +535,11 @@ export function Overview(
           }
         >
           {c.rows.length ? (
-            <Transactions rows={c.rows.slice(0, 5)} money={money} />
+            <Transactions
+              openEntry={p.openEntry}
+              rows={c.rows.slice(0, 5)}
+              money={money}
+            />
           ) : (
             <p>{d.transactions ? "該月無交易" : "明細未連線"}</p>
           )}
@@ -848,8 +864,8 @@ export function Analysis(p: Props & { startSearch: boolean }) {
                         <small>{money(x.amount)} · 疑似每月扣款</small>
                       </span>
                       <button
-                        hidden={!sandbox}
-                        disabled={!sandbox || hidden}
+                        hidden={!editable}
+                        disabled={!editable || hidden}
                         onClick={() => edit({ type: "fixed", fixed: x })}
                       >
                         確認建立
@@ -927,7 +943,11 @@ export function Analysis(p: Props & { startSearch: boolean }) {
               </div>
             </details>
             {day && <p>{day}</p>}
-            <Transactions rows={found.slice(0, count)} money={money} />
+            <Transactions
+              openEntry={p.openEntry}
+              rows={found.slice(0, count)}
+              money={money}
+            />
             {!found.length && (
               <p>{d.transactions ? "查無交易" : "明細未連線"}</p>
             )}
@@ -958,8 +978,8 @@ export function Planning(p: Props) {
           icon={<ChartPie />}
           action={
             <button
-              hidden={!sandbox}
-              disabled={!sandbox || locked}
+              hidden={!editable}
+              disabled={!editable || locked}
               onClick={() => edit({ type: "cap" })}
             >
               <Plus />
@@ -978,8 +998,8 @@ export function Planning(p: Props) {
                   <span>{cap ? percent(t.rate) : "未設定"}</span>
                   <button
                     aria-label={"編輯" + name}
-                    hidden={!sandbox}
-                    disabled={!sandbox || locked}
+                    hidden={!editable}
+                    disabled={!editable || locked}
                     onClick={() => edit({ type: "cap", category: name, cap })}
                   >
                     <Pencil />
