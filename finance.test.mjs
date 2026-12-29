@@ -720,11 +720,129 @@ const [mod] = await build({
     write: false,
   },
 });
-const { amortization, closingDate, dueDate, dueInfo, cardReminders } =
-  await import(
-    "data:text/javascript;base64," +
-      Buffer.from(mod.output[0].code).toString("base64")
-  );
+const {
+  amortization,
+  closingDate,
+  dueDate,
+  dueInfo,
+  cardReminders,
+  cardLedger,
+} = await import(
+  "data:text/javascript;base64," +
+    Buffer.from(mod.output[0].code).toString("base64")
+);
+const credit = { ...cdata, id: card };
+function swipe(
+  day,
+  amount,
+  kind = "支出",
+  item = "雲杉書店",
+  account = credit.name,
+) {
+  return {
+    day,
+    amount,
+    kind,
+    item,
+    account,
+    category: kind === "內部移轉" ? "轉帳" : "生活",
+    time: Date.parse(day),
+    impact: kind === "支出" ? amount : 0,
+  };
+}
+const demoCharges = [
+  swipe("2031-12-07", 1200),
+  swipe("2032-01-06", 500),
+  swipe("2032-01-06", 200, "收入", "退款"),
+  swipe("2032-01-07", 310),
+  swipe("2032-01-08", 90, "收入", "退刷"),
+  swipe("2032-01-09", 400, "內部移轉", "信用卡繳款"),
+  swipe("2032-01-09", 400, "內部移轉", "信用卡繳款", credit.debit),
+  swipe("2032-01-11", 500, "內部移轉", "轉帳"),
+  swipe("2032-01-12", 900, "收入", "待確認"),
+  swipe("2032-01-21", 10000),
+  swipe("2032-01-05", 1100, "支出", "其他卡", "別張卡"),
+];
+const estimate = (
+  tx = demoCharges,
+  manual = [],
+  today = "2032-01-20",
+  config = credit,
+) => cardLedger(config, manual, tx, today.slice(0, 7), today);
+const projected = estimate();
+assert.deepEqual(projected.bill, {
+  month: "2032-01",
+  billed: 1500,
+  paid: 400,
+  unbilled: 220,
+  dueDate: "2032-01-23",
+});
+assert.equal(projected.available, 80680);
+assert.deepEqual(
+  [
+    projected.charges.length,
+    projected.pending.length,
+    projected.payments.length,
+    projected.review.length,
+  ],
+  [3, 2, 1, 2],
+);
+assert.equal(estimate(null).bill, undefined);
+assert.equal(estimate([]).available, null);
+assert.equal(estimate(demoCharges, [bill]).bill, bill);
+assert.equal(
+  estimate(demoCharges, [bill]).history.filter((x) => x.month === bill.month)
+    .length,
+  1,
+);
+assert.equal(estimate(demoCharges.slice(0, 6)).bill.paid, 0);
+assert.equal(estimate([...demoCharges, demoCharges[6]]).bill.paid, 0);
+const pair = {
+  ...demoCharges[5],
+  editor: { from: credit.debit, to: credit.name, direction: "支出" },
+};
+assert.equal(estimate([...demoCharges.slice(0, 5), pair]).bill.paid, 400);
+assert.equal(
+  estimate([...demoCharges.slice(0, 5), { ...pair, editor: { to: "其他卡" } }])
+    .bill.paid,
+  0,
+);
+assert.equal(
+  estimate([swipe("2031-12-06", 125), swipe("2032-01-06", 90)]).charges.length,
+  1,
+);
+assert.equal(
+  estimate([swipe("2032-01-04", 55)], [], "2032-01-05").bill.unbilled,
+  55,
+);
+const leap = estimate(
+  [swipe("2032-02-29", 120), swipe("2032-03-01", 90)],
+  [],
+  "2032-03-02",
+  { ...credit, close: 31, due: 30 },
+);
+assert.equal(leap.bill.dueDate, "2032-03-30");
+assert.equal(leap.bill.billed, 120);
+assert.equal(leap.bill.unbilled, 90);
+assert.equal(
+  estimate(demoCharges.slice(0, 7), [], "2032-02-09").bill.billed,
+  1320,
+);
+assert.equal(
+  estimate(demoCharges.slice(0, 7), [bill], "2032-02-09").bill.billed,
+  5920,
+);
+assert(
+  cardReminders(
+    { saveBill: [], saveCard: [credit] },
+    [{ name: credit.debit, balance: 1000 }],
+    "2032-01-20",
+    demoCharges,
+  )[0].includes("扣款帳戶餘額不足"),
+);
+console.log(
+  "Card cycles, refunds, pair matching, manual override, limits, history and warnings OK",
+);
 for (const [month, close, due, expected] of [
   ["2031-02", 28, 31, "2031-03-31"],
   ["2031-02", 29, 30, "2031-03-30"],
@@ -1488,6 +1606,7 @@ try {
     });
     p.setDefaultTimeout(5000);
     const see = (text) => p.getByText(text, { exact: true }).first().waitFor();
+    let injectCard = false;
     let slow = false;
     await mockGoogle(p);
     await p.route("https://script.googleapis.com/**", async (route) => {
@@ -1497,6 +1616,15 @@ try {
       assert(req.headers().authorization === "Bearer " + token);
       const reply = call(command(req.postDataJSON()));
       if (reply.transactions && reply.month === query.month) {
+        if (injectCard)
+          reply.transactions.push(
+            ...demoCharges.map((r) => ({
+              ...r,
+              account: r.account === credit.name ? "森林卡" : r.account,
+              day: r.item === "信用卡繳款" ? "2032-01-19" : r.day,
+            })),
+            swipe("2032-01-20", 320, "支出", "街角咖啡", "森林卡"),
+          );
         reply.transactions.find((t) => t.amount === 460).id = "txn-01";
         reply.inbox = {
           payments: [
@@ -1758,6 +1886,7 @@ try {
         sheets.get("貸款管理").values.pop();
         const cardRows = sheets.get("信用卡管理").values;
         const before = cardRows.splice(2, 1);
+        injectCard = true;
         await p.getByText("更新", { exact: true }).click();
         await see("已連線");
         await portfolioTab("信用卡");
@@ -1766,9 +1895,35 @@ try {
         await field("close").fill("18");
         await field("due").fill("3");
         await field("limit").fill("60000");
+        await field("debit").selectOption(credit.debit);
         await save();
         await see("信用額度 NT$ 60,000");
+        const cardPane = p.locator(".pfCard").filter({ hasText: "森林卡" });
+        await cardPane.locator(".pfLedger > summary").click();
+        await cardPane
+          .getByText("雲杉書店", { exact: false })
+          .first()
+          .waitFor();
+        await cardPane
+          .getByText("其他移轉或待核對", { exact: false })
+          .waitFor();
+        await cardPane.getByText("前期結轉").waitFor();
+        await cardPane.getByText("結帳後繳款").waitFor();
+        await p.setViewportSize({
+          width,
+          height: await p.evaluate(() => document.documentElement.scrollHeight),
+        });
+        await p.evaluate(() => window.scrollTo(0, 0));
+        await cardPane.screenshot({ path: "shots/estimated-card.png" });
+        await p.setViewportSize({ width, height });
+        await p.getByLabel("隱藏金額").click();
+        assert(!(await cardPane.innerText()).includes("NT$"));
+        await p.getByLabel("顯示金額").click();
         await button("新增帳單");
+        assert.equal(await field("billed").inputValue(), "1720");
+        assert.equal(await field("paid").inputValue(), "400");
+        assert.equal(await field("unbilled").inputValue(), "320");
+        injectCard = false;
         assert.equal(await field("dueDate").inputValue(), "2032-02-03");
         await field("billed").fill("135");
         await field("paid").fill("10");

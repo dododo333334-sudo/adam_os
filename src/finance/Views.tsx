@@ -449,7 +449,10 @@ export function Overview(
       x.day.startsWith(d.month) &&
       match(x, p.payments, d.transactions ?? []) !== "已核對",
   ).length;
-  const cards = d.month === s.now ? cardReminders(d.portfolio, d.accounts) : [];
+  const cards =
+    d.month === s.now
+      ? cardReminders(d.portfolio, d.accounts, undefined, d.transactions)
+      : [];
   const alerts = s.alerts.length + s.suggestions.length;
   return (
     <div className="fGrid finHome">
