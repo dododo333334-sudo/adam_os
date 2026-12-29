@@ -961,7 +961,10 @@ async function checkReadOnly(execute, change, live = false) {
     const calls = [];
     await p.route("https://script.googleapis.com/**", (route) => {
       const request = route.request();
-      assert.equal(request.url(), runURL(readId));
+      const expectedId = live
+        ? process.env.FINANCE_EXPECTED_ID || readId
+        : readId;
+      assert.equal(request.url(), runURL(expectedId));
       assert(request.headers().authorization === "Bearer " + token);
       const body = request.postDataJSON();
       const q = command(body);

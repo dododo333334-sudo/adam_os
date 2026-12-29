@@ -66,7 +66,7 @@ npm exec -- vite preview --host localhost --port 3010 --strictPort
 4. 測試錯誤帳號、撤銷權限、斷線、手動鎖定、重新整理及固定 30 分鐘鎖定。權杖提早失效會要求重新授權。授權失敗應清空資料。不要匯出 HAR、複製請求或截取含憑證的畫面。
 5. [裝置驗證](SECURITY.md)需另行審核完整來源。可在安全的測試環境於建置時額外指定 `VITE_FINANCE_DEVICE_ORIGIN=http://localhost:3010`。未指定時使用手動輸入。舊端點的加密紀錄需重新註冊。iPhone 無法用手機的 localhost 連到電腦。須待核准的 HTTPS 測試來源具備此分支與新部署 ID 後，分別在 Safari、主畫面 PWA 驗證彈窗返回、PRF、鎖定及清除。
 
-原站 [Adam OS 財務中心](https://dododo333334-sudo.github.io/adam_os/#/finance) 目前不會自動載入此分支。未修改 Pages 工作流程，日後經核准才於建置環境注入 `VITE_FINANCE_DEPLOYMENT_ID`，另行決定是否允許該共用網域記住裝置。本次不發布。
+原站 [Adam OS 財務中心](https://dododo333334-sudo.github.io/adam_os/#/finance) 由 main 自動發布，使用 [正式唯讀設定](LIVE.md) 的 `VITE_FINANCE_LIVE_DEPLOYMENT_ID`。隔離測試請在本機進行。GitHub Pages 共用來源未開放裝置記憶。
 
 ## 5. 排查與停止
 
