@@ -23,7 +23,7 @@ import { Button, Sheet } from "../ui";
 
 import { cardReminders } from "./portfolio";
 import type { Dashboard, Entry, Cap, Goal, Fixed, Mutation } from "./client";
-import { budget, colors, group, sum, type Stats } from "./metrics";
+import { budget, categoryKey, colors, group, sum, type Stats } from "./metrics";
 export type Edit =
   | { type: "goal"; goal?: Goal }
   | { type: "cap"; cap?: Cap; category?: string }
@@ -102,10 +102,12 @@ export function Meter({
 }
 export function Transactions({
   openEntry,
+  budgetView = false,
   rows,
   money,
 }: {
   rows: Entry[];
+  budgetView?: boolean;
   openEntry?: Props["openEntry"];
   money: Props["money"];
 }) {
@@ -117,7 +119,14 @@ export function Transactions({
             <span>
               {r.item}
               <small>
-                {r.day.slice(5).replace("-", "/")} · {r.category}
+                {r.day.slice(5).replace("-", "/")} ·{" "}
+                {budgetView
+                  ? r.impact === null
+                    ? "待確認"
+                    : r.impact === 0
+                      ? "未計入"
+                      : "計入 " + money(r.impact)
+                  : r.category}
               </small>
             </span>
             <b className={r.kind === "收入" ? "fIncome" : ""}>
@@ -396,17 +405,22 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
                 ? (t.left === null ? "額度" : t.left < 0 ? "超支" : "剩餘") +
                   " · "
                 : "") +
-              "已用 " +
+              (t.pending.length ? "已確認 " : "已用 ") +
               percent(t.rate)}
         </b>
       </div>
       <Meter rate={t.rate} />
       <div className="bar">
-        <small>已用 {money(t.used)}</small>
+        <small>
+          已用 {t.used === null && t.pending.length ? "待確認" : money(t.used)}
+        </small>
         <small>
           額度 <span>{money(t.amount)}</span>
         </small>
       </div>
+      {t.pending.length > 0 && (
+        <small>另有 {t.pending.length} 筆待確認，尚未計入已用金額。</small>
+      )}
       {full && (
         <>
           <div className="fPair">
@@ -963,15 +977,41 @@ export function Analysis(p: Props & { startSearch: boolean }) {
     </>
   );
 }
+function BudgetRows({
+  items,
+  spent,
+  t,
+  money,
+  openEntry,
+}: Stats["categories"][number] & Pick<Props, "money" | "openEntry">) {
+  const [expanded, expand] = useState(false);
+  return (
+    <details
+      className="budgetRows"
+      onToggle={(event) => expand(event.currentTarget.open)}
+    >
+      <summary>
+        實際支出 {money(spent)} · {items.length} 筆明細
+      </summary>
+      {t.pending.length > 0 && (
+        <p>待確認的交易暫不計入已用金額。展開交易可查看預算影響。</p>
+      )}
+      {expanded && (
+        <Transactions
+          rows={[...items].sort(
+            (a, b) => Number(b.impact === null) - Number(a.impact === null),
+          )}
+          money={money}
+          openEntry={openEntry}
+          budgetView
+        />
+      )}
+    </details>
+  );
+}
 export function Planning(p: Props) {
   const { s, d, edit, hidden, money } = p;
   const locked = hidden || d.issues.some((x) => x.startsWith("預算設定"));
-  const names = [
-    ...new Set([
-      ...s.config.limits.map((x) => x.category),
-      ...s.current.expenses.map((x) => x.category),
-    ]),
-  ].filter(Boolean);
   return (
     <div className="fGrid">
       <div className="fStack">
@@ -990,10 +1030,11 @@ export function Planning(p: Props) {
             </button>
           }
         >
-          {!names.length && <p>尚未設定分類預算</p>}
-          {names.map((name, i) => {
-            const cap = s.config.limits.find((l) => l.category === name);
-            const t = budget(cap, s.current.rows, name);
+          {!s.categories.length && (
+            <p>{d.transactions ? "尚未設定分類預算" : "明細未連線"}</p>
+          )}
+          {s.categories.map((group, i) => {
+            const { name, cap, t, items } = group;
             return (
               <div key={name} className="fBlock">
                 <div className="bar">
@@ -1012,18 +1053,34 @@ export function Planning(p: Props) {
                   <Meter rate={t.rate} color={colors[i % colors.length]} />
                 )}
                 <div className="bar">
-                  <small>已用 {money(t.used)}</small>
-                  {cap && (
-                    <small>
-                      {t.left !== null && t.left < 0 ? "超支" : "剩餘"}{" "}
-                      {money(t.left === null ? null : Math.abs(t.left))}
-                    </small>
+                  <small>
+                    已用{" "}
+                    {t.used === null && t.pending.length
+                      ? "待確認"
+                      : money(t.used)}
+                  </small>
+                  {t.pending.length > 0 ? (
+                    <small>{t.pending.length} 筆待確認</small>
+                  ) : (
+                    cap && (
+                      <small>
+                        {t.left !== null && t.left < 0 ? "超支" : "剩餘"}{" "}
+                        {money(t.left === null ? null : Math.abs(t.left))}
+                      </small>
+                    )
                   )}
                 </div>
                 {cap && (
                   <small>
                     額度 {money(t.amount)} · 本月調整 {money(cap.adjustment)}
                   </small>
+                )}
+                {items.length > 0 && (
+                  <BudgetRows
+                    {...group}
+                    money={money}
+                    openEntry={p.openEntry}
+                  />
                 )}
               </div>
             );
@@ -1045,7 +1102,11 @@ export function Planning(p: Props) {
                   <div className="bar">
                     <span>{m.month}</span>
                     <small>
-                      {money(b.used)} / {money(b.amount)}
+                      {b.pending.length > 0 ? "暫計 " : ""}
+                      {b.pending.length && b.used === null
+                        ? "待確認"
+                        : money(b.used)}{" "}
+                      / {money(b.amount)}
                     </small>
                     <b>{percent(b.rate)}</b>
                   </div>
@@ -1116,7 +1177,9 @@ export function Editor({
             if (
               edit.category === undefined &&
               (!category ||
-                d.months[0].limits.some((x) => x.category === category))
+                d.months[0].limits.some(
+                  (x) => categoryKey(x.category) === categoryKey(category),
+                ))
             )
               return fail("請輸入尚未設定的分類。");
             m = {

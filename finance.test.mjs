@@ -556,6 +556,73 @@ console.log(
   "Legacy notes, allowance, duplicate marker, exclusions and pending items OK",
 );
 
+// Unknown notes must never hide known usage in their category or the total.
+const mixedRows = [
+  extra("便當", "計入預算"),
+  extra("餐敘", "不列入預算"),
+  extra("點心", "預算影響：-12", "收入"),
+  extra("飲料", "預算影響：22"),
+  extra("夜市", "計入預算？"),
+  extra("調整", "總預算加金額", "收入"),
+  extra("信用卡繳款", "計入預算"),
+  extra("轉帳", "計入預算"),
+  extra("貸款本金", "計入預算"),
+  extra("午餐", "計入預算"),
+];
+ledger.values.push(...mixedRows);
+const mixed = metrics(dashboard(), "2032-01-20");
+ledger.values.splice(-mixedRows.length);
+const food = mixed.categories.find((c) => c.name === "餐飲");
+assert.equal(food.t.used, 2150 + 86 + 86 + 22 - 12);
+assert.equal(food.t.pending.length, 1);
+assert.equal(food.t.pending[0].item, "夜市");
+assert.equal(food.t.left, null);
+assert.equal(food.spent, 2150 + 86 * 5);
+assert.equal(food.t.amount, 2737);
+assert.equal(mixed.total.used, stats.total.used + 182);
+assert.equal(mixed.total.amount, stats.total.amount + 86);
+assert.equal(mixed.total.forecast, null);
+assert.equal(mixed.total.perDay, null);
+assert.equal(
+  mixed.categories.reduce((n, x) => n + x.t.used, 0),
+  mixed.total.used,
+);
+assert.equal(
+  mixed.categories.filter((x) => x.name.trim() === "餐飲").length,
+  1,
+);
+assert.equal(mixed.categories.find((c) => c.name === "交通").t.used, 1160);
+const normalized = metrics(
+  {
+    ...snapshot,
+    transactions: [
+      { ...food.items[0], category: "　餐飲 ", impact: 75 },
+      { ...food.items[0], category: "ＡＢＣ", impact: 50 },
+      { ...food.items[0], category: "ABC", impact: 32 },
+    ],
+  },
+  "2032-01-20",
+);
+assert.equal(normalized.categories.find((x) => x.name === "餐飲").t.used, 75);
+assert.equal(normalized.categories.find((x) => x.name === "ABC").t.used, 82);
+assert.equal(normalized.total.used, 157);
+const onlyUnknown = metrics(
+  { ...snapshot, transactions: food.t.pending },
+  "2032-01-20",
+);
+assert.equal(
+  onlyUnknown.categories.find((x) => x.name === "餐飲").t.used,
+  null,
+);
+assert.equal(onlyUnknown.total.used, null);
+assert.equal(
+  metrics({ ...snapshot, transactions: [] }, "2032-01-20").categories[0].t.used,
+  null,
+);
+console.log(
+  "Partial category totals, exclusions, normalized labels and isolated pending amounts OK",
+);
+
 const register = (action, data) => {
   const q = record(data, action);
   const first = call(q);
@@ -2017,6 +2084,41 @@ try {
       assert(dashboard().goals.at(-1).archived);
       await nav("總覽");
     }
+    ledger.values.push(...mixedRows);
+    await nav("預算");
+    await p.getByText("更新", { exact: true }).click();
+    await see("已連線");
+    ledger.values.splice(-mixedRows.length);
+    const foodBlock = p
+      .locator(".fBlock")
+      .filter({ has: p.getByLabel("編輯餐飲") });
+    await foodBlock.getByText("已用 NT$ 2,332", { exact: true }).waitFor();
+    await foodBlock.getByText("1 筆待確認", { exact: true }).waitFor();
+    await foodBlock.getByText(/實際支出 NT\$ 2,580/).click();
+    assert(
+      (await foodBlock.locator(".fTx summary").first().innerText()).includes(
+        "待確認",
+      ),
+    );
+    await foodBlock
+      .getByText(/未計入/)
+      .first()
+      .waitFor();
+    assert(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    if (width === 390)
+      await foodBlock
+        .locator(".budgetRows > summary")
+        .evaluate((el) => el.scrollIntoView({ block: "center" }));
+    if (width === 390)
+      await p.screenshot({ path: "shots/category-budget.png" });
+    await p.getByLabel("隱藏金額").click();
+    assert(!(await foodBlock.innerText()).includes("NT$"));
+    await p.getByLabel("顯示金額").click();
+    await nav("總覽");
     if (width === 390) {
       ledger.values[0].push("未識別");
       await p.getByText("更新", { exact: true }).click();

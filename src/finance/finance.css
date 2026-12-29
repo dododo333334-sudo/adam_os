@@ -804,3 +804,16 @@ nav[aria-label="財務中心"] button:disabled {
     order: 2;
   }
 }
+.finance .budgetRows > summary {
+  font-size: 13px;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.finance .budgetRows .fTx small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.finance .budgetRows .fTx summary > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

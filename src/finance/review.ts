@@ -146,7 +146,10 @@ export function report(d: Dashboard, s: Stats, weekly: boolean) {
   const points = [
     factor(c.income > 0 ? c.net / c.income / 0.2 : null),
     factor(
-      limit !== null && limit > 0 && s.total.used !== null
+      limit !== null &&
+        limit > 0 &&
+        !s.total.pending.length &&
+        s.total.used !== null
         ? 2 - s.total.used / limit
         : null,
     ),

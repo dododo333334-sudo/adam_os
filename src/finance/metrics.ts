@@ -30,6 +30,22 @@ export function group(rows: Entry[], by: (e: Entry) => string) {
     .map(([name, list]) => ({ name, list, amount: sum(list) }))
     .sort((a, b) => b.amount - a.amount);
 }
+// Match width and surrounding-space variants only when a single configured
+// category owns the spelling. Keep the original name for edits and writes.
+export const categoryKey = (name: string) => name.normalize("NFKC").trim();
+function budgetRows(limits: Cap[], rows: Entry[]) {
+  const names = new Map<string, string | null>();
+  for (const cap of limits) {
+    if (!cap.category) continue;
+    const key = categoryKey(cap.category);
+    names.set(key, names.has(key) ? null : cap.category);
+  }
+  return rows.map((r) => {
+    const key = categoryKey(r.category);
+    const category = names.has(key) ? names.get(key) : key;
+    return category && category !== r.category ? { ...r, category } : r;
+  });
+}
 export function budget(
   cap: Cap | undefined,
   rows: Entry[],
@@ -38,17 +54,23 @@ export function budget(
   days = 0,
 ) {
   const subset = rows.filter((r) => !category || r.category === category);
+  const pending = subset.filter((r) => r.impact === null);
+  const confirmed = subset.filter((r) => r.impact !== null);
+  // An unresolved entry must not erase the other confirmed amounts or
+  // imply that an entirely unknown category has used zero.
   const used =
-    !rows.length || subset.some((r) => r.impact === null)
+    !rows.length || (pending.length && !confirmed.length)
       ? null
-      : subset.reduce((s, r) => s + r.impact!, 0);
+      : confirmed.reduce((s, r) => s + r.impact!, 0);
   const delta = category
     ? 0
     : rows.reduce((total, r) => total + (r.budgetDelta ?? 0), 0);
   const amount = cap?.amount == null ? null : cap.amount + delta;
-  const left = used === null || amount === null ? null : amount - used;
+  const left =
+    pending.length || used === null || amount === null ? null : amount - used;
   return {
     used,
+    pending,
     delta,
     amount,
     left,
@@ -58,7 +80,9 @@ export function budget(
         ? Math.floor(Math.max(0, left) / (days - elapsed + 1))
         : null,
     forecast:
-      used !== null && elapsed ? Math.round((used * days) / elapsed) : null,
+      !pending.length && used !== null && elapsed
+        ? Math.round((used * days) / elapsed)
+        : null,
   };
 }
 export function metrics(
@@ -164,10 +188,23 @@ export function metrics(
     elapsed,
     days,
   );
-  for (const cap of config.limits) {
-    if (cap.category && (budget(cap, current.rows, cap.category).left ?? 0) < 0)
-      alerts.push(cap.category + " 預算超支");
-  }
+  const rows = budgetRows(config.limits, current.rows);
+  const names = new Set(config.limits.map((c) => c.category).filter(Boolean));
+  for (const r of rows)
+    if (r.kind === "支出" || r.impact === null || r.impact)
+      names.add(r.category);
+  const categories = [...names].map((name) => {
+    const cap = config.limits.find((c) => c.category === name);
+    const t = budget(cap, rows, name);
+    const items = current.rows.filter(
+      (r, i) =>
+        rows[i].category === name &&
+        (r.kind === "支出" || r.impact === null || r.impact),
+    );
+    const spent = sum(items.filter((r) => r.kind === "支出"));
+    if ((t.left ?? 0) < 0) alerts.push(name + " 預算超支");
+    return { name, cap, t, items, spent };
+  });
   if (total.left !== null && total.left < 0) alerts.push("本月總預算超支");
   return {
     current,
@@ -178,6 +215,7 @@ export function metrics(
     alerts: [...new Set(alerts)],
     suggestions,
     total,
+    categories,
     config,
     now,
   };
