@@ -1,6 +1,6 @@
 # 帳戶與資產歷史 · 第三階段
 
-本階段僅在本機測試，無部署、正式資料與排程。先依 [README](README.md) 和 [SECURITY](SECURITY.md) 確認隔離測試條件。保留原記帳服務及 Google 身分驗證。四個可用頁面共用一把財務金鑰，不需要額外的寫入金鑰。
+本階段僅在本機測試，無部署、正式資料與排程。先依 [README](README.md) 和 [SECURITY](SECURITY.md) 確認隔離測試條件。保留原記帳服務及 Google 身分驗證。
 
 第四階段依 [唯讀驗收指南](GOOGLE-ACCEPTANCE.md) 操作。以下為歷史資料契約和管理工具說明，所有設定、還款寫入與排程均排除於 API 執行檔之外。
 
@@ -8,7 +8,7 @@
 
 1. 在日後獲准的沙盒，將 Code.gs、Portfolio.gs 一起加入同一個獨立 Apps Script。先執行 previewFinance 比對欄名。若同名異構，該分頁會回傳差異，先停止並確認。經核准後以編輯器執行 initializePortfolio，只建立缺少的新表，不覆寫、清空、搬動、改名或修復既有分頁。原「明細」「帳戶」「出勤」「月統計」維持唯讀。
 2. dashboard 沿用 version 2。原 assets 保留 12 個月，portfolio.history 提供截至查詢月的全部歷史。portfolio 另含下表同名操作的最新版本陣列，項目包含 id、revision 和 data 的各欄位。來源失效時該項回傳 null，issues 提示異常。舊版缺少 portfolio 時帳戶頁顯示未連線。
-3. POST 仍限 action、key、month、rule，rule 僅接受 id、request、expected、data。首次 expected 為 0，編輯需帶目前 revision。id 代表資料，request 代表此次提交，兩者各用英文字母前綴加 UUID。指令碼鎖內先驗證再追加。相同請求內容與識別重送回原結果，識別重用但內容不同或舊版本被拒。五張版本表均使用「請求 ID、資料 ID、修訂版、內容 JSON、更新時間」。不要手動調整列序。原帳戶以唯一名稱對應，重名或更名須先核對。禁止輸入卡號、帳號、驗證碼等敏感識別資料。
+3. POST 仍限 action、month、rule，rule 僅接受 id、request、expected、data。首次 expected 為 0，編輯需帶目前 revision。id 代表資料，request 代表此次提交，兩者各用英文字母前綴加 UUID。指令碼鎖內先驗證再追加。相同請求內容與識別重送回原結果，識別重用但內容不同或舊版本被拒。五張版本表均使用「請求 ID、資料 ID、修訂版、內容 JSON、更新時間」。不要手動調整列序。原帳戶以唯一名稱對應，重名或更名須先核對。禁止輸入卡號、帳號、驗證碼等敏感識別資料。
 
 | 操作 | 新分頁 | data 欄位與語意 |
 | --- | --- | --- |

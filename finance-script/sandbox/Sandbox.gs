@@ -4,7 +4,6 @@ function sandboxConfig_() {
   const p = ownerProperties_();
   require_(
     Session.getScriptTimeZone() === zone &&
-      /^[0-9a-f]{64}$/.test(p.FINANCE_KEY_SHA256) &&
       p.FINANCE_ACTIONS === "month,dashboard" &&
       p.FINANCE_SNAPSHOT_ENABLED === undefined,
     "invalid",

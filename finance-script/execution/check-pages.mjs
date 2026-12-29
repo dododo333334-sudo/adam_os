@@ -20,7 +20,7 @@ if (
     .join("\n");
   assert(js.includes(id), "Unexpected finance endpoint");
   assert(
-    js.includes(edit ? "adam-journal-v1" : "adam-ledger-readonly-v1"),
+    js.includes(edit ? "adam-journal-v2" : "adam-ledger-readonly-v2"),
     "Wrong finance mode",
   );
   assert(

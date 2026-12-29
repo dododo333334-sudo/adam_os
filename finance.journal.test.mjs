@@ -18,7 +18,7 @@ const entry = (...values) => ({
 });
 const raw = (r) =>
   Array.from(r.values, (c) => Object.values(c.effectiveValue || {})[0] ?? "");
-export async function testJournal({ api, properties, run, ctx, credential }) {
+export async function testJournal({ api, properties, run, ctx }) {
   const service = ctx.Sheets.Spreadsheets;
   const metadata = service.get;
   const grid = {
@@ -106,7 +106,6 @@ export async function testJournal({ api, properties, run, ctx, credential }) {
     run({
       action,
       month: "2032-02",
-      key: credential,
       ...(rule ? { rule } : {}),
     });
   const query = () => call("dashboard").data;
@@ -152,24 +151,45 @@ export async function testJournal({ api, properties, run, ctx, credential }) {
     assert.equal(properties.FINANCE_ENVIRONMENT, "LIVE_READONLY");
     const grants = properties.FINANCE_SETTINGS_ACTIONS;
     delete properties.FINANCE_SETTINGS_ACTIONS;
-    assert.deepEqual(run({}), { source: "adam-journal-v1", error: "invalid" });
+    assert.deepEqual(run({}), { source: "adam-journal-v2", error: "invalid" });
     assert.equal(call("dashboard").error, "permission");
     properties.FINANCE_SETTINGS_ACTIONS =
       grants + ",saveEntry,deleteEntry,restoreEntry,saveDay";
     assert.equal(call("saveEntry", change(data)).error, "permission");
     properties.FINANCE_ENVIRONMENT = "LIVE_EDIT";
-    assert.deepEqual(run({}), { source: "adam-journal-v1", error: "invalid" });
+    assert.deepEqual(run({}), { source: "adam-journal-v2", error: "invalid" });
     assert.equal(accesses, 0);
   } finally {
     ctx.LockService = lock;
     ctx.Sheets = sheets;
   }
-  assert.equal(call("dashboard").source, "adam-journal-v1");
+  assert.equal(call("dashboard").source, "adam-journal-v2");
   assert.equal(
     call("saveEntry", change({ ...data, amount: -1 })).error,
     "invalid",
   );
-  const before = query().transactions[0].editor;
+  const initial = query();
+  assert.equal(initial.months.length, 23);
+  assert.equal(initial.months.at(-1).month, "2030-04");
+  assert.equal(initial.transactions.length, 1);
+  assert.equal(
+    run({ month: "2032-02", action: "dashboard", key: "legacy" }).error,
+    "invalid",
+  );
+  const owner = properties.FINANCE_USER;
+  for (const other of ["", "another@example.invalid"]) {
+    properties.FINANCE_USER = other;
+    assert.equal(call("dashboard").error, "unauthorized");
+    assert.equal(call("saveEntry", change(data)).error, "unauthorized");
+    assert.equal(
+      call("saveDay", change({ day: data.day, worked: true })).error,
+      "unauthorized",
+    );
+  }
+  properties.FINANCE_USER = owner;
+  assert.equal(patches, 0);
+  assert.equal(properties.FINANCE_SETTINGS_ID, undefined);
+  const before = initial.transactions[0].editor;
   const add = change(data);
   check("saveEntry", add);
   check("saveEntry", add);
@@ -265,10 +285,9 @@ export async function testJournal({ api, properties, run, ctx, credential }) {
   console.log(
     "Journal VM: replay, duplicates, corrections, transfer pairs, recovery, attendance, concurrent append, formula and H:I protection OK",
   );
-  if (process.env.JOURNAL_BROWSER === "1")
-    await browserCheck(ctx.financeRead, credential);
+  if (process.env.JOURNAL_BROWSER === "1") await browserCheck(ctx.financeRead);
 }
-async function browserCheck(execute, key) {
+async function browserCheck(execute) {
   const b = await chromium.launch({
     executablePath: process.env.CHROME || "/usr/bin/chromium",
   });
@@ -284,6 +303,7 @@ async function browserCheck(execute, key) {
       await p.clock.setFixedTime(new Date("2032-02-20T03:00:00Z"));
       await p.route("https://**/*", (r) => r.abort());
       await mockGoogle(p);
+      const reads = [];
       let checking = true,
         attempts = 0,
         simulation = false;
@@ -296,6 +316,7 @@ async function browserCheck(execute, key) {
         assert.equal(req.headers().authorization, "Bearer " + token);
         const body = req.postDataJSON();
         const payload = command(body);
+        if (payload.action === "dashboard") reads.push(payload.month);
         if (checking) {
           attempts++;
           assert.deepEqual(payload, {});
@@ -334,7 +355,7 @@ async function browserCheck(execute, key) {
       });
       await test.focus();
       await p.keyboard.press("Enter");
-      await see("Google 帳號與編輯服務正常，尚未驗證金鑰。（P0）");
+      await see("Google 帳號與編輯服務正常。（P0）");
       assert.equal(attempts, 1);
       assert.equal(
         await p.locator("input[type=password],.journalActions").count(),
@@ -358,14 +379,39 @@ async function browserCheck(execute, key) {
       }
       checking = false;
       await click("連線");
-      await p.locator("input[type=password]").fill(key);
-      await click("確認連線");
+      assert.equal(await p.locator("input[type=password]").count(), 0);
       await see("共用帳本 · 可編輯");
       assert(
         (await p.evaluate(() => window.grantOptions.scopes)).includes(
           "auth/spreadsheets ",
         ),
       );
+      assert.deepEqual(reads, ["2032-02"]);
+      await click("上個月");
+      await see("該月無資料");
+      await click("出勤");
+      assert.equal(
+        await p.locator("input[type=date]").inputValue(),
+        "2032-01-01",
+      );
+      await p.keyboard.press("Escape");
+      const picker = p.locator("input[type=month]");
+      await picker.fill("2031-03");
+      await see("該月無資料");
+      await picker.fill("2032-02");
+      await see("已連線");
+      assert.deepEqual(reads, ["2032-02"]);
+      if (width === 390) {
+        await picker.fill("2031-02");
+        await see("該月無資料");
+        assert.deepEqual(reads, ["2032-02", "2031-02"]);
+        await picker.fill("2032-02");
+        await see("已連線");
+        assert.equal(reads.length, 2);
+        await click("更新");
+        await see("已連線");
+        assert.equal(reads.length, 3);
+      }
       await click("記一筆");
       await p.locator("[name=amount]").fill("328");
       await p.locator("[name=category]").fill("生活");
@@ -382,6 +428,12 @@ async function browserCheck(execute, key) {
       if (width === 390) {
         await click("確認記帳");
         await see("已儲存並更新帳本");
+        assert.equal(reads.length, 4);
+        await click("上個月");
+        await see("該月無資料");
+        await click("下個月");
+        await see("已連線");
+        assert.equal(reads.length, 4);
         await p
           .locator("summary")
           .filter({ hasText: "日用品" })
@@ -412,6 +464,10 @@ async function browserCheck(execute, key) {
       await click("鎖定");
       await see("已鎖定");
       assert(!(await p.locator(".journalActions").count()));
+      const last = reads.length;
+      await click("連線");
+      await see("已連線");
+      assert.equal(reads.length, last + 1);
       await p.close();
       console.log("Journal browser", width, "OK");
     }

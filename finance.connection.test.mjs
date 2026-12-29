@@ -1,7 +1,6 @@
 // Run the real client and browser CORS implementation on loopback only.
 // Interpose a fixed local destination *after* verifying the Google request.
 import { createServer } from "node:http";
-import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
@@ -32,8 +31,7 @@ try {
     res.setHeader("Set-Cookie", "notForAPI=1; Path=/");
     res.end("<title>Local financial connection test</title>");
   });
-  const key = randomBytes(32).toString("hex"),
-    month = "2032-02";
+  const month = "2032-02";
   let scenario, trace;
   const output = await serve((_, res) => {
     trace.push("leaked redirect");
@@ -70,7 +68,7 @@ try {
     let body = "";
     for await (const part of req) body += part;
     const q = command(JSON.parse(body));
-    assert(q.action === "month" && q.key === key && q.month === month);
+    assert(q.action === "month" && q.month === month);
     if (scenario === "redirect") {
       res.writeHead(307, { Location: output + "/result" });
       res.end();
@@ -146,7 +144,7 @@ try {
             response: { result: JSON.stringify({ days: 1 }) },
           },
           incomplete: { ...normal, done: false },
-          wrongKey: operation({ error: "unauthorized" }),
+          wrongAccount: operation({ error: "unauthorized" }),
         }[scenario] || normal,
       ),
     );
@@ -213,13 +211,13 @@ try {
     outage: "service",
     demo: "deployment",
     incomplete: "deployment",
-    wrongKey: "unauthorized",
+    wrongAccount: "unauthorized",
     write: "permission",
   })) {
     scenario = name;
     trace = [];
     const status = await page.evaluate(
-      async ({ key, month, address, write }) => {
+      async ({ month, address, write }) => {
         window.destination = address;
         try {
           const signal = new AbortController().signal;
@@ -235,16 +233,15 @@ try {
                 adjustment: 0,
                 expected: 0,
               },
-              key,
               signal,
             );
-          else await window.FinanceTest.loadMonth(month, key, signal);
+          else await window.FinanceTest.loadMonth(month, signal);
           return "ok";
         } catch (e) {
           return e.message;
         }
       },
-      { key, month, address: api + "/" + name, write: name === "write" },
+      { month, address: api + "/" + name, write: name === "write" },
     );
     assert.equal(status, expected, name);
     assert.deepEqual(

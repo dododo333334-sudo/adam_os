@@ -2,12 +2,10 @@ import { Journal, type JournalPanel } from "./Journal";
 import { Reconcile, Advisor } from "./ReviewPages";
 import { categorized, type Receipt } from "./review";
 import { Accounts } from "./Accounts";
-import { useEffect, useRef, useState, useMemo } from "react";
+import { Fragment, useEffect, useRef, useState, useMemo } from "react";
 import {
   ArrowLeft,
   LockKeyhole,
-  Fingerprint,
-  Trash2,
   Link2,
   RefreshCw,
   Eye,
@@ -17,7 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import { Button, Sheet } from "../ui";
+import { Button } from "../ui";
 import {
   configured,
   editable,
@@ -33,15 +31,8 @@ import {
 } from "./client";
 import { metrics, monthAt } from "./metrics";
 import { Overview, Analysis, Planning, type Edit, Editor } from "./Views";
-import {
-  deviceStorage,
-  canEnroll,
-  remembered,
-  enroll,
-  unlock,
-  forget,
-} from "./device";
-import { sessionKey, startSession, onLock, lock } from "./session";
+import { cachedMonth, cacheWindow, clearMonths } from "./months";
+import { isUnlocked, startSession, onLock, lock } from "./session";
 import {
   authorizeGoogle,
   prepareGoogle,
@@ -68,36 +59,17 @@ export function Finance({
   const [drafts, saveDrafts] = useState<Receipt[]>([]);
   const [searchFirst, wantSearch] = useState(false);
   const [section, setSection] = useState(0);
-  const [dialog, open] = useState(false),
-    [edit, setEdit] = useState<Edit>(),
+  const [edit, setEdit] = useState<Edit>(),
     [hidden, mask] = useState(false);
   const [status, set] = useState(configured ? "尚未連線" : "尚未設定連線");
   const [data, show] = useState<Dashboard | null>(null);
   const [sdk, setSdk] = useState<"loading" | "ready" | "failed">("loading");
   const [attempt, retry] = useState(0);
   const active = useRef<AbortController | null>(null);
-  const device = useRef<AbortController | null>(null);
-  const [saved, remember] = useState(false);
-  const [verifying, verify] = useState(false);
   const [notice, tell] = useState("");
   function cancel() {
     active.current?.abort();
     active.current = null;
-    device.current?.abort();
-    device.current = null;
-  }
-  function checkDevice() {
-    if (!configured || !deviceStorage) return;
-    const task = new AbortController();
-    remembered(task.signal)
-      .then((v) => {
-        if (!task.signal.aborted) remember(v);
-      })
-      .catch(() => {
-        if (!task.signal.aborted)
-          tell("無法確認裝置授權，請檢查瀏覽器儲存權限。");
-      });
-    return () => task.abort();
   }
   useEffect(() => {
     if (!configured) return;
@@ -131,127 +103,78 @@ export function Finance({
       if (checkOnly) {
         set("檢查 Google 連線中…");
         await checkEditor(task.signal);
-        if (!task.signal.aborted)
-          lock("Google 帳號與編輯服務正常，尚未驗證金鑰。（P0）");
+        if (!task.signal.aborted) lock("Google 帳號與編輯服務正常。（P0）");
         return;
       }
-      set("等待財務金鑰");
-      open(true);
+      startSession();
+      await load(month);
     } catch (error) {
       if (!task.signal.aborted) lock(message(error));
     }
   }
   useEffect(() => {
-    if (!dialog) return;
-    const timer = setTimeout(() => lock("連線逾時，請重新連線。"), 120000);
-    return () => clearTimeout(timer);
-  }, [dialog]);
-  useEffect(() => {
     const stop = onLock((reason) => {
       cancel();
-      verify(false);
       show(null);
       saveDrafts([]);
-      open(false);
       setPanel(undefined);
       setEdit(undefined);
       tell("");
       set(configured ? reason : "尚未設定連線");
-      checkDevice();
     });
-    const cleanup = checkDevice();
-    if (configured && sessionKey()) void load(month, sessionKey());
+    if (configured && isUnlocked()) void load(month);
     return () => {
       stop();
-      cleanup?.();
       cancel();
-      if (!sessionKey()) clearGoogle();
+      if (!isUnlocked()) clearGoogle();
     };
   }, []);
-  async function authorize(create: boolean) {
-    const task = new AbortController();
-    device.current = task;
-    verify(true);
-    tell("");
-    try {
-      if (create) {
-        const key = sessionKey();
-        if (!key || !data) return;
-        await enroll(key, task.signal);
-        if (!task.signal.aborted) remember(true);
-      } else {
-        const key = await unlock(task.signal);
-        if (!task.signal.aborted) await load(month, key, undefined, true);
-      }
-    } catch {
-      if (!task.signal.aborted)
-        tell("裝置驗證取消、失敗或不支援，請手動連線。");
-    } finally {
-      if (device.current === task) {
-        device.current = null;
-        verify(false);
-      }
-    }
-  }
-  async function remove() {
-    if (
-      !window.confirm(
-        "確定中斷連線並清除此瀏覽器的財務授權？下次需重新輸入財務金鑰。",
-      )
-    )
-      return;
-    lock("已鎖定", true);
-    try {
-      await forget();
-      lock("已清除裝置授權", true);
-      remember(false);
-    } catch {
-      tell("清除失敗，請重試或清除此網站的瀏覽器資料。");
-    }
-  }
   useEffect(() => {
     setPanel(undefined);
     setEdit(undefined);
     wantSearch(false);
-    if (dialog) lock("尚未連線");
   }, [tab]);
-  async function load(
-    value: string,
-    key: string,
-    mutation?: Mutation,
-    fresh = false,
-  ) {
-    if (!fresh && (!sessionKey() || sessionKey() !== key)) return;
+  function display(reply: Dashboard) {
+    show(reply);
+    set(
+      reply.months[0].days !== null ||
+        reply.transactions?.some((t) => t.day.startsWith(reply.month)) ||
+        reply.assets?.some((t) => t.month === reply.month)
+        ? "已連線"
+        : "該月無資料",
+    );
+  }
+  async function load(value: string, mutation?: Mutation, refresh = false) {
+    if (!isUnlocked()) return;
     cancel();
-    verify(false);
     tell("");
-    show(null);
     saveDrafts([]);
-    open(false);
     setPanel(undefined);
     setEdit(undefined);
-    if (!key || !/^\d{4}-\d\d$/.test(value)) {
-      lock("尚未連線");
+    if (mutation || refresh) clearMonths();
+    const cached = cachedMonth(value);
+    if (cached) {
+      display(cached);
       return;
     }
+    show(null);
     const request = new AbortController();
     active.current = request;
-
-    set(mutation ? "儲存中…" : fresh ? "金鑰驗證中…" : "載入中…");
+    set(mutation ? "儲存中…" : "載入中…");
     let committed = false;
     try {
       let warning = "";
       if (mutation) {
         try {
           try {
-            await commit(value, mutation, key, request.signal);
+            await commit(value, mutation, request.signal);
           } catch (e) {
             if (
               e instanceof Error &&
               e.message === "duplicate" &&
               mutation.action === "saveEntry" &&
               !request.signal.aborted &&
-              sessionKey() === key
+              isUnlocked()
             ) {
               if (
                 !window.confirm(
@@ -259,11 +182,10 @@ export function Finance({
                 )
               ) {
                 warning = "已取消儲存，請核對相近交易。";
-              } else if (!request.signal.aborted && sessionKey() === key)
+              } else if (!request.signal.aborted && isUnlocked())
                 await commit(
                   value,
                   { ...mutation, rule: { ...mutation.rule, confirmed: true } },
-                  key,
                   request.signal,
                 );
             } else throw e;
@@ -280,26 +202,15 @@ export function Finance({
           warning = message(error);
         }
       }
-      if (active.current !== request || (!fresh && sessionKey() !== key))
-        return;
-      if (!fresh) set("載入中…");
-      const reply = await fetchDashboard(value, key, request.signal);
-      if (active.current !== request || (!fresh && sessionKey() !== key))
-        return;
-      if (fresh) startSession(key);
+      if (active.current !== request || !isUnlocked()) return;
+      set("載入中…");
+      const batch = await fetchDashboard(value, request.signal);
+      if (active.current !== request || !isUnlocked()) return;
       if (warning) tell(warning);
       else if (mutation && journalMode) tell("已儲存並更新帳本");
-      show(reply);
-      set(
-        reply.months[0].days !== null ||
-          reply.transactions?.some((t) => t.day.startsWith(value)) ||
-          reply.assets?.some((t) => t.month === value)
-          ? "已連線"
-          : "該月無資料",
-      );
+      display(cacheWindow(batch));
     } catch (error) {
-      if (active.current !== request || (!fresh && sessionKey() !== key))
-        return;
+      if (active.current !== request || !isUnlocked()) return;
       lock(
         committed
           ? "已儲存，但重新讀取失敗。請重新連線核對，勿重複送出。"
@@ -323,11 +234,9 @@ export function Finance({
     }
   }
   function change(v: string) {
+    if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(v) || month === v || busy) return;
     select(v);
-    if (configured) {
-      if (sessionKey()) void load(v, sessionKey());
-      else if (active.current || device.current) lock("尚未連線");
-    }
+    if (isUnlocked()) void load(v);
   }
   const busy = status.endsWith("…"),
     connected = !!data || busy,
@@ -416,8 +325,8 @@ export function Finance({
         )}
         {configured && connected && (
           <button
-            disabled={!month || busy || verifying}
-            onClick={() => load(month, sessionKey())}
+            disabled={!month || busy}
+            onClick={() => load(month, undefined, true)}
           >
             <RefreshCw />
             更新
@@ -446,7 +355,7 @@ export function Finance({
         <div className="finMonth">
           <button
             aria-label="上個月"
-            disabled={!month || month === "1000-01"}
+            disabled={busy || !month || month === "1000-01"}
             onClick={() => change(monthAt(month, -1))}
           >
             <ChevronLeft />
@@ -456,6 +365,7 @@ export function Finance({
             <input
               aria-label="月份"
               type="month"
+              disabled={busy}
               min="1000-01"
               max="9999-12"
               value={month}
@@ -464,14 +374,14 @@ export function Finance({
           </label>
           <button
             aria-label="下個月"
-            disabled={!month || month === "9999-12"}
+            disabled={busy || !month || month === "9999-12"}
             onClick={() => change(monthAt(month, 1))}
           >
             <ChevronRight />
           </button>
         </div>
       </div>
-      {!dialog && notice && <p role="alert">{notice}</p>}
+      {notice && <p role="alert">{notice}</p>}
       {data && !sandbox && (
         <p className="financeReadonly">
           {journalMode
@@ -482,7 +392,7 @@ export function Finance({
         </p>
       )}
       {props ? (
-        <>
+        <Fragment key={props.d.month}>
           {data?.issues.length ? (
             <details className="finWarning">
               <summary>部分資料不完整 · {data.issues.length} 個來源</summary>
@@ -521,7 +431,7 @@ export function Finance({
               {...props}
               section={section}
               select={setSection}
-              submit={(m) => load(month, sessionKey(), m)}
+              submit={(m) => load(month, m)}
             />
           )}
           {journalMode && !hidden && props.d.journal && (
@@ -529,7 +439,7 @@ export function Finance({
               d={props.d}
               panel={panel}
               setPanel={setPanel}
-              submit={(m) => load(month, sessionKey(), m)}
+              submit={(m) => load(month, m)}
             />
           )}
           {edit && !hidden && (
@@ -537,10 +447,10 @@ export function Finance({
               edit={edit}
               d={props.d}
               close={() => setEdit(undefined)}
-              submit={(m) => load(month, sessionKey(), m)}
+              submit={(m) => load(month, m)}
             />
           )}
-        </>
+        </Fragment>
       ) : (
         <section className="panel finConnect">
           <Wallet size={30} />
@@ -561,17 +471,23 @@ export function Finance({
                 : sdk === "loading"
                   ? "準備 Google 授權服務…"
                   : busy
-                    ? "請稍候，完成驗證後會自動更新。"
+                    ? status === "Google 授權中…"
+                      ? "請在 Google 視窗選擇本人帳號。"
+                      : status === "儲存中…"
+                        ? "正在更新帳本，請勿重複送出。"
+                        : status === "檢查 Google 連線中…"
+                          ? "這項檢查不會讀寫帳本。"
+                          : "正在讀取試算表並整理月份資料。"
                     : journalMode
-                      ? "使用本人 Google 帳號與財務金鑰連線。Google 將授予電子郵件及所有試算表的讀寫權限。財務中心只操作指定帳本與財務設定表。"
+                      ? "使用本人 Google 帳號登入。Google 會要求電子郵件及所有試算表的讀寫權限。財務中心只操作指定帳本與財務設定表。"
                       : liveLedger
-                        ? "使用本人 Google 帳號授權，再輸入財務金鑰。Google 會授予電子郵件地址及所有試算表的唯讀權限。財務中心只讀取指定帳本。"
-                        : "使用隔離測試帳號授權，再以財務金鑰或裝置解鎖。授權範圍包含電子郵件地址及該帳號可檢視的所有試算表。"}
+                        ? "使用本人 Google 帳號登入。Google 會要求電子郵件及所有試算表的唯讀權限。"
+                        : "請使用 Google 測試帳號登入。授權範圍包含電子郵件及所有試算表的唯讀權限。"}
           </p>
           {configured && !busy && (
             <Button
               variant="primary"
-              disabled={!month || verifying || sdk === "loading"}
+              disabled={!month || sdk === "loading"}
               onClick={() => connectGoogle()}
             >
               <Link2 />
@@ -579,11 +495,7 @@ export function Finance({
             </Button>
           )}
           {configured && journalMode && !busy && sdk === "ready" && (
-            <button
-              className="finCheck"
-              disabled={verifying}
-              onClick={() => connectGoogle(true)}
-            >
+            <button className="finCheck" onClick={() => connectGoogle(true)}>
               檢查 Google 連線
             </button>
           )}
@@ -598,71 +510,6 @@ export function Finance({
           <Unplug />
           中斷連線並清除畫面資料
         </button>
-      )}
-      {(canEnroll || saved) && (
-        <div className="flex flex-wrap gap-3 justify-center">
-          {!saved && data && (
-            <button disabled={verifying} onClick={() => authorize(true)}>
-              <Fingerprint />
-              記住此裝置
-            </button>
-          )}
-          {saved && (
-            <button onClick={remove}>
-              <Trash2 />
-              清除裝置授權
-            </button>
-          )}
-          {verifying && <button onClick={() => lock()}>取消驗證</button>}
-        </div>
-      )}
-      {dialog && (
-        <Sheet title="連線財務資料" close={() => lock("尚未連線")}>
-          {canEnroll && saved && (
-            <Button
-              className="w-full"
-              disabled={verifying}
-              onClick={() => authorize(false)}
-            >
-              <Fingerprint />
-              使用裝置驗證解鎖
-            </Button>
-          )}
-          {notice && <p role="alert">{notice}</p>}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const input = e.currentTarget.querySelector("input")!;
-              const key = input.value;
-              input.value = "";
-              void load(month, key, undefined, true);
-            }}
-          >
-            <label>
-              財務金鑰
-              <input
-                type="password"
-                required
-                autoComplete="off"
-                pattern="[a-f0-9]{64}"
-                title="請輸入 64 位小寫十六進位字元"
-              />
-            </label>
-            <p>
-              {journalMode
-                ? "已取得 Google 授權。輸入財務金鑰後即可記帳及編輯設定。"
-                : liveLedger
-                  ? "已取得 Google 授權。請輸入財務金鑰以唯讀方式開啟帳本。"
-                  : "已取得 Google 授權。請使用隔離環境的財務金鑰，切勿輸入正式金鑰。"}
-            </p>
-            {canEnroll && !saved && (
-              <p>成功連線後可選「記住此裝置」，下次使用裝置驗證解鎖。</p>
-            )}
-            <Button disabled={verifying} variant="primary" className="w-full">
-              確認連線
-            </Button>
-          </form>
-        </Sheet>
       )}
     </div>
   );

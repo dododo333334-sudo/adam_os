@@ -43,20 +43,6 @@ function ownerProperties_() {
   );
   return p;
 }
-// Store only a verifier for the owner's random 256-bit credential.
-function validKey_(key, digest) {
-  const hex = (s) => typeof s === "string" && /^[a-f0-9]{64}$/.test(s);
-  if (!hex(key) || !hex(digest)) return false;
-  const bytes = Utilities.computeDigest(
-    Utilities.DigestAlgorithm.SHA_256,
-    key,
-    Utilities.Charset.UTF_8,
-  );
-  let diff = 0;
-  for (let i = 0; i < 32; i++)
-    diff |= (bytes[i] & 255) ^ parseInt(digest.slice(i * 2, i * 2 + 2), 16);
-  return diff === 0;
-}
 function authorize_(q) {
   const p = ownerProperties_();
   const actions = [...financeReads, ...financeWrites];
@@ -65,8 +51,7 @@ function authorize_(q) {
   require_(
     q &&
       actions.includes(q.action) &&
-      granted.includes(q.action) &&
-      validKey_(q.key, p.FINANCE_KEY_SHA256),
+      granted.includes(q.action),
     "unauthorized",
   );
   return p;
@@ -77,7 +62,7 @@ function handle_(q) {
   require_(
     fields_(
       q,
-      write ? ["action", "key", "month", "rule"] : ["action", "key", "month"],
+      write ? ["action", "month", "rule"] : ["action", "month"],
     ) &&
       typeof q.month === "string" &&
       monthPattern.test(q.month),
@@ -619,7 +604,7 @@ function assets_(ss, start, end) {
     })
     .filter((r) => r.month > start && r.month <= end);
 }
-function dashboard_(ss, month) {
+function dashboard_(ss, month, span = 1) {
   const issues = [];
   function source(name, fn) {
     try {
@@ -636,14 +621,16 @@ function dashboard_(ss, month) {
       return null;
     }
   }
-  const start =
-    String(Number(month.slice(0, 4)) - 1).padStart(4, "0") + month.slice(4);
+  // Each selectable month needs 12 budget periods and 13 transaction
+  // periods for the year-over-year comparison. Compute the overlap once.
+  const [year, m] = month.split("-").map(Number);
+  const start = new Date(Date.UTC(year, m - 1 - (span + 11), 1))
+    .toISOString().slice(0, 7);
   const rules = source("預算設定", () => rules_(ss.getSheetByName("預算設定")));
   const attendance = source("出勤", () =>
     read_(ss.getSheetByName("出勤"), ["日期", "出勤"]),
   );
   const months = [];
-  const [year, m] = month.split("-").map(Number);
   // Index attendance once, preserving absence versus explicitly marked days off.
   const byMonth =
     attendance &&
@@ -663,7 +650,7 @@ function dashboard_(ss, month) {
       }
       return map;
     });
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < span + 11; i++) {
     const key = new Date(Date.UTC(year, m - 1 - i, 1))
       .toISOString()
       .slice(0, 7);

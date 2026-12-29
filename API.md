@@ -38,11 +38,11 @@ Pages 僅在建置步驟接收 VITE_FITNESS_ENDPOINT 公開網址。前端只向
 
 ## 財務中心
 
-使用 Google Identity Services OAuth 2.0 Token Model。瀏覽器送出 `POST https://script.googleapis.com/v1/scripts/{deploymentId}:run`，使用 API 執行檔部署 ID，請求標頭為 Authorization Bearer 及 application/json。僅使用記憶體中的權杖，省略 Cookie、禁止轉址、禁止快取。每次重新確認 Google 身分、財務金鑰及操作權限。
+使用 Google Identity Services OAuth 2.0 Token Model。瀏覽器送出 `POST https://script.googleapis.com/v1/scripts/{deploymentId}:run`，使用 API 執行檔部署 ID，請求標頭為 Authorization Bearer 及 application/json。僅使用記憶體中的權杖，省略 Cookie、禁止轉址、禁止 HTTP 快取。每次重新確認 Google 身分及操作權限。
 
-外層請求物件的 `function` 固定為 `financeRead`，`devMode` 固定為 false。`parameters` 只含一個 JSON 字串，查詢時內層只接受 `action`、`month`、`key`，分別為查詢名稱、YYYY-MM 與單一財務金鑰。文件、範圍與身分不由前端決定。不得記錄 Authorization、請求本文或回應。
+外層請求物件的 `function` 固定為 `financeRead`，`devMode` 固定為 false。`parameters` 只含一個 JSON 字串，查詢時內層只接受 `action`、`month`，分別為查詢名稱及 YYYY-MM。寫入另帶 rule。拒絕舊版 key 欄位。文件、範圍與身分不由前端決定。不得記錄 Authorization、請求本文或回應。
 
-成功時要求 `done === true`，解析 `response.result` 的 JSON 字串，檢查來源與建置環境一致（隔離版 `adam-sheets-v1`，正式唯讀版 `adam-ledger-readonly-v1`）及 data 的版本、月份與結構。month 為 v1 出勤預算，dashboard 為 v2 總覽、交易、預算原值與 portfolio。固定展示回應不接受。服務錯誤只回傳 source 及 error 代碼。HTTP 401、403 與操作層錯誤另行處理。唯讀建置與唯讀執行檔均不允許寫入。
+成功時要求 `done === true`，解析 `response.result` 的 JSON 字串，檢查來源與建置環境一致（隔離版 `adam-sheets-v2`，正式唯讀版 `adam-ledger-readonly-v2`）及 data 的版本、月份與結構。month 為 v1 出勤預算，dashboard 為 v2 總覽、交易、預算原值與 portfolio。固定展示回應不接受。服務錯誤只回傳 source 及 error 代碼。HTTP 401、403 與操作層錯誤另行處理。唯讀建置與唯讀執行檔均不允許寫入。
 
 正式唯讀版僅允許 dashboard。資料來自明細、帳戶及出勤，未設定的來源維持 null，日曆日與區間處理見[正式帳本唯讀設定](finance-script/LIVE.md)。
 
@@ -50,9 +50,9 @@ Pages 僅在建置步驟接收 VITE_FITNESS_ENDPOINT 公開網址。前端只向
 
 ### 可編輯版（獨立部署）
 
-[設定與驗收說明](finance-script/EDIT.md)使用獨立編輯部署。保留 scripts.run 與 financeRead，回傳來源必須為 `adam-journal-v1`。登入額外需要使用者確認 Sheets 讀寫範圍。未設定編輯部署 ID 時沿用唯讀契約。
+[設定與驗收說明](finance-script/EDIT.md)使用獨立編輯部署。保留 scripts.run 與 financeRead，回傳來源必須為 `adam-journal-v2`。登入額外需要使用者確認 Sheets 讀寫範圍。未設定編輯部署 ID 時需配合新版唯讀部署。
 
-dashboard 增加當月 journal.days、journal.deleted，以及可辨識明細的 editor。新增時用戶端產生全新 id、request，expected 留空，既有資料須回傳之前讀到的 id 和 expected。每次變更均須帶 action、month、key、rule，rule 包含 id、request、expected、data、confirmed。成功收據為 version 3、month、id。伺服器保留操作前後內容，不記錄金鑰或權杖。
+dashboard 一次讀取所選月與前 11 個月。為保留各月完整比較基準，回應包含 23 個月預算與出勤彙總、24 個月交易範圍、12 個月的 journal.days、journal.deleted，以及可辨識明細的 editor。新增時用戶端產生全新 id、request，expected 留空，既有資料須回傳之前讀到的 id 和 expected。每次變更均須帶 action、month、rule，rule 包含 id、request、expected、data、confirmed。成功收據為 version 3、month、id。伺服器保留操作前後內容，不記錄權杖。
 
 | 動作 | data | 寫入範圍 |
 | --- | --- | --- |

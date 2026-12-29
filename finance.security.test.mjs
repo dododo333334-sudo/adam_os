@@ -11,7 +11,7 @@ import {
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-const key = randomBytes(32).toString("hex");
+const marker = randomBytes(16).toString("hex");
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || "/usr/bin/chromium",
 });
@@ -20,8 +20,6 @@ const click = (p, name) => p.getByRole("button", { name, exact: true }).click();
 const see = (p, text) => p.getByText(text, { exact: true }).first().waitFor();
 const connect = async (p) => {
   await click(p, "連線");
-  await p.locator("input[type=password]").fill(key);
-  await click(p, "確認連線");
   await see(p, "已連線");
 };
 let blocked = false,
@@ -47,7 +45,7 @@ async function page(port, context) {
       });
     assert.equal(req.method(), "POST");
     assert(["dashboard", "saveBudget"].includes(q.action));
-    assert(q.key === key);
+    assert(!Object.hasOwn(q, "key"));
     calls++;
     const json = blocked
       ? { error: "unauthorized" }
@@ -66,7 +64,7 @@ async function page(port, context) {
             transactions: [],
             assets: [],
             goals: [],
-            accounts: [],
+            accounts: [{ name: marker, balance: 99 }],
             fixed: [],
             months: Array.from({ length: 12 }, () => ({
               month: q.month,
@@ -87,22 +85,6 @@ async function page(port, context) {
   await see(p, "尚未連線");
   return p;
 }
-async function authenticator(p, prf) {
-  const session = await p.context().newCDPSession(p);
-  await session.send("WebAuthn.enable");
-  await session.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      ctap2Version: "ctap2_1",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-      hasPrf: prf,
-    },
-  });
-}
 try {
   const offline = await browser.newPage({
     viewport: { width: 360, height: 800 },
@@ -114,8 +96,9 @@ try {
   await see(offline, "無法載入 Google 授權服務，請檢查網路後重試。");
   await mockGoogle(offline);
   await click(offline, "重試載入");
-  await click(offline, "連線");
-  await see(offline, "等待財務金鑰");
+  await offline
+    .getByRole("button", { name: "連線", exact: true, disabled: false })
+    .waitFor();
   await offline.close();
   const p = await page(3003);
   const grant = (mode) =>
@@ -152,14 +135,14 @@ try {
   );
   assert(
     await p.evaluate(
-      ([token, key]) =>
+      ([token, marker]) =>
         ![
           location.href,
           JSON.stringify(localStorage),
           JSON.stringify(sessionStorage),
           document.cookie,
-        ].some((v) => v.includes(token) || v.includes(key)),
-      [token, key],
+        ].some((v) => v.includes(token) || v.includes(marker)),
+      [token, marker],
     ),
   );
   await p.clock.fastForward(5100);
@@ -167,16 +150,12 @@ try {
   assert.equal(await p.locator(".fAsset").count(), 0);
   await grant("ok");
   await click(p, "重新授權");
-  await p.locator("input[type=password]").fill(key);
-  await click(p, "確認連線");
   await see(p, "已連線");
   await p.evaluate(() => (window.apiMode = "expired"));
   await click(p, "更新");
   await see(p, "Google 授權已過期，請重新授權。");
   await p.evaluate(() => (window.apiMode = "permission"));
   await click(p, "重新授權");
-  await p.locator("input[type=password]").fill(key);
-  await click(p, "確認連線");
   await see(p, "沒有查詢權限，請核對 Google 帳號與財務服務設定。");
   await p.evaluate(() => (window.apiMode = "ok"));
   console.log(
@@ -216,84 +195,47 @@ try {
   await tab.close();
   await p.close();
   console.log(
-    "Single-key build, navigation, fixed expiry and cross-tab lock OK",
+    "Google-only build, navigation, fixed expiry and cross-tab lock OK",
   );
   const test = await page(3002);
-  await authenticator(test, true);
   await connect(test);
-  await click(test, "記住此裝置");
-  await see(test, "清除裝置授權");
-  await test.reload();
-  await click(test, "連線");
-  await see(test, "使用裝置驗證解鎖");
-  await click(test, "使用裝置驗證解鎖");
-  await see(test, "已連線");
+  assert.equal(await test.locator("input[type=password]").count(), 0);
+  assert.equal(await test.getByText("記住此裝置").count(), 0);
   await click(test, "預算");
   await save(test);
   await click(test, "鎖定");
-  const inspect = async (tamper) =>
-    test.evaluate(async (tamper) => {
-      const db = await new Promise((resolve) => {
-        const r = indexedDB.open("adam-os.finance.v2");
-        r.onsuccess = () => resolve(r.result);
-      });
-      const tx = db.transaction("vault", "readwrite"),
-        store = tx.objectStore("vault");
-      const row = await new Promise((resolve) => {
-        const r = store.openCursor();
-        r.onsuccess = () => resolve(r.result);
-      });
-      if (!row) return null;
-      const value = row.value;
-      if (tamper) {
-        new Uint8Array(value.box)[0] ^= 1;
-        row.update(value);
-      }
-      await new Promise((resolve) => (tx.oncomplete = resolve));
-      db.close();
-      return [
-        Object.keys(value).sort(),
-        value.local.extractable,
-        value.box.byteLength,
-      ];
-    }, tamper);
-  assert.deepEqual(await inspect(false), [
-    ["box", "id", "iv", "local", "localIV", "salt"],
-    false,
-    96,
-  ]);
+  await see(test, "已鎖定");
   blocked = true;
   await click(test, "連線");
-  await click(test, "使用裝置驗證解鎖");
-  await see(test, "身分或金鑰驗證失敗，請重新連線。");
+  await see(test, "帳號驗證失敗，請使用本人 Google 帳號。");
+  assert.equal(await test.locator(".fAsset").count(), 0);
   blocked = false;
-  await inspect(true);
-  const before = calls;
-  await click(test, "連線");
-  await click(test, "使用裝置驗證解鎖");
-  await test.getByRole("alert").waitFor();
-  assert.equal(calls, before);
-  await test.keyboard.press("Escape");
-  test.once("dialog", (d) => d.dismiss());
-  await click(test, "清除裝置授權");
-  assert(await inspect(false));
-  test.once("dialog", (d) => d.accept());
-  await click(test, "清除裝置授權");
-  await see(test, "已清除裝置授權");
-  assert.equal(await inspect(false), null);
-  await test.close();
-  console.log(
-    "Virtual WebAuthn PRF, encrypted reload, revocation, tamper rejection and deletion OK",
+  await connect(test);
+  await test.reload();
+  await see(test, "尚未連線");
+  assert.equal(await test.locator(".fAsset").count(), 0);
+  assert(
+    await test.evaluate(
+      async ([token, marker]) => {
+        const state = JSON.stringify([
+          location.href,
+          localStorage,
+          sessionStorage,
+          document.cookie,
+          await indexedDB.databases(),
+        ]);
+        return (
+          !state.includes(token) &&
+          !state.includes(marker) &&
+          !state.includes("adam-os.finance.v2")
+        );
+      },
+      [token, marker],
+    ),
   );
-  const unsupported = await page(3002);
-  await authenticator(unsupported, false);
-  await connect(unsupported);
-  await click(unsupported, "記住此裝置");
-  await unsupported.getByRole("alert").waitFor();
-  await unsupported.reload();
-  await see(unsupported, "尚未連線");
-  assert.equal(await unsupported.getByText("使用裝置驗證解鎖").count(), 0);
-  console.log("Missing PRF fails closed OK");
+  console.log(
+    "No key prompt, blocked owner, no vault, no persistent session or financial data OK",
+  );
 } finally {
   await browser.close();
 }

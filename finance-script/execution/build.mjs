@@ -22,7 +22,6 @@ export async function buildReader(
     "require_",
     "fields_",
     "ownerProperties_",
-    "validKey_",
     "diff_",
     "read_",
     "valid_",
@@ -92,6 +91,7 @@ export async function buildReader(
     true,
   );
   if (
+    /FINANCE_KEY_SHA256|validKey_|q\.key\b/.test(result) ||
     tree.parseDiagnostics.length ||
     tree.statements.length !== 1 ||
     tree.statements[0].name?.text !== "financeRead" ||
