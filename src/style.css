@@ -647,3 +647,109 @@ input[type="checkbox"] {
 input[hidden] {
   display: none !important;
 }
+.folders {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--gap);
+  padding-block: clamp(12px, 4vh, 48px);
+}
+.folder {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  justify-items: start;
+  align-content: space-between;
+  text-align: left;
+  min-height: 174px;
+  padding: 24px;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--tone) 7%, var(--card)),
+    var(--card) 86%
+  );
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+.folder .badge {
+  grid-column: 1/-1;
+  width: 52px;
+  height: 52px;
+  border-radius: 17px;
+}
+.folder .badge svg {
+  width: 27px;
+  height: 27px;
+}
+.folder > svg {
+  color: var(--muted);
+  width: 17px;
+}
+.folder-tools {
+  margin-top: 10px;
+}
+.folder-tools .row {
+  height: auto;
+  min-height: 60px;
+}
+.folder-tools .row + .row {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.folder-tools .row .badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  color: var(--tone);
+}
+.folder-tools .row span.truncate {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sheet .bar h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (hover: hover) {
+  .folder:hover {
+    border-color: color-mix(in srgb, var(--tone) 40%, var(--line));
+    transform: translateY(-2px);
+  }
+}
+@media (max-width: 1080px) {
+  .folders {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .folder:last-child:nth-child(odd) {
+    grid-column: 1/-1;
+    display: flex;
+    justify-content: start;
+    gap: 14px;
+    min-height: 92px;
+  }
+  .folder:last-child:nth-child(odd) > svg {
+    margin-left: auto;
+  }
+}
+@media (max-width: 760px) {
+  .folders {
+    padding-block: 12px;
+    gap: 13px;
+  }
+  .folder {
+    padding: 17px;
+    min-height: clamp(114px, 17dvh, 154px);
+    font-size: 17px;
+  }
+  .folder .badge {
+    height: 44px;
+    width: 44px;
+    border-radius: 14px;
+  }
+  .folder .badge svg {
+    height: 24px;
+    width: 24px;
+  }
+  .folder:last-child:nth-child(odd) {
+    min-height: 80px;
+  }
+}

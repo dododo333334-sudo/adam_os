@@ -1455,6 +1455,7 @@ const browser = await chromium.launch({
 try {
   const empty = await browser.newPage();
   await empty.goto("http://localhost:3000/adam_os/");
+  await empty.getByRole("button", { name: "財務管理" }).click();
   await empty.getByRole("link", { name: "財務中心" }).click();
   await empty.waitForURL("**/#/finance");
   for (const suffix of [

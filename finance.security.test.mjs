@@ -181,6 +181,7 @@ try {
   await click(p, "更新");
   await see(p, "已連線");
   await p.getByRole("main").getByText("首頁", { exact: true }).click();
+  await p.getByRole("button", { name: "財務管理" }).click();
   await p.getByRole("link", { name: "財務中心" }).click();
   await see(p, "已連線");
   await p.clock.fastForward(60001);

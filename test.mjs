@@ -32,6 +32,25 @@ for (const [width, height] of [
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
+      if (i === 0) {
+        assert.equal(await p.locator(".folder").count(), 7);
+        assert.equal(await p.locator("main .row,main .quick").count(), 0);
+        const health = p.getByRole("button", { name: "健康管理" });
+        await health.click();
+        const dialog = p.getByRole("dialog", { name: "健康管理" });
+        await dialog.getByText("健身紀錄").waitFor();
+        assert.equal(await dialog.locator(".row").count(), 3);
+        if (width === 390)
+          await p.screenshot({ path: "shots/tools-" + colorScheme + ".png" });
+        await p.keyboard.press("Escape");
+        await p.waitForFunction(
+          () => document.activeElement?.textContent === "健康管理",
+        );
+        await p.getByRole("button", { name: "財務管理" }).click();
+        await p.getByRole("link", { name: "財務中心" }).waitFor();
+        await p.getByLabel("關閉").click();
+        await dialog.waitFor({ state: "hidden" });
+      }
       if (i === 1) {
         const tabs = p.locator(".tabs button");
         assert(
@@ -144,7 +163,7 @@ await p.context().setOffline(true);
 await p.reload();
 await p.getByRole("heading", { name: "設定", exact: true }).waitFor();
 await nav(0);
-await p.locator(".hero").waitFor();
+await p.locator(".folders").waitFor();
 assert.equal(
   await p.evaluate(async () => (await navigator.serviceWorker.ready).scope),
   url,
@@ -180,7 +199,7 @@ if (process.env.DEMO) {
   await demo.setContent(
     (await import("node:fs")).readFileSync("../Adam-OS.html", "utf8"),
   );
-  await demo.locator(".hero").waitFor({ timeout: 3000 });
+  await demo.locator(".folders").waitFor({ timeout: 3000 });
   console.log("demo OK");
 }
 await browser.close();
