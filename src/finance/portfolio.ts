@@ -1,3 +1,4 @@
+import type { Entry } from "./client";
 import { z } from "zod";
 import { lengthOf, monthAt } from "./metrics";
 
@@ -105,7 +106,7 @@ export function dueDate(
     : inMonth(monthAt(m, 1), card.due);
 }
 export function dueInfo(
-  b: Row<"saveBill">,
+  b: Pick<Row<"saveBill">, "billed" | "paid" | "dueDate">,
   balance: number | undefined,
   today = localDay(),
 ) {
@@ -176,18 +177,161 @@ export function amortization(l: Row<"saveLoan">, all: Row<"savePayment">[]) {
   };
 }
 
+type BillAmounts = Pick<
+  Row<"saveBill">,
+  "month" | "billed" | "unbilled" | "paid" | "dueDate"
+>;
+
+function paymentLabel(r: Entry) {
+  return /信用卡繳款|繳信用卡費|信用卡還款|信用卡費繳款|繳卡費|卡費繳款|繳交卡費/.test(
+    r.category + " " + r.item,
+  );
+}
+function movement(r: Entry, card: Row<"saveCard">, entries: Entry[]) {
+  const pair = r.editor;
+  if (paymentLabel(r)) {
+    if (pair?.to) return pair.to === r.account ? "payment" : "ignore";
+    if (r.kind === "收入" || pair?.direction === "收入") return "payment";
+    // Legacy transfers lose their direction in the read contract. Only infer
+    // a card payment for a unique, labelled pair with its configured bank.
+    if (!pair && card.debit && r.kind === "內部移轉") {
+      const matches = entries.filter(
+        (x) =>
+          x.kind === "內部移轉" &&
+          x.day === r.day &&
+          x.amount === r.amount &&
+          paymentLabel(x),
+      );
+      if (
+        matches.length === 2 &&
+        matches.some((x) => x !== r && x.account === card.debit && !x.editor)
+      )
+        return "payment";
+    }
+    return "review";
+  }
+  if (r.kind === "內部移轉" || /^(轉帳|轉入|轉出)$/.test(r.category))
+    return "review";
+  if (r.kind === "支出") return "charge";
+  return /退費|退款|退刷|退貨|折讓|刷退|沖銷/.test(r.category + " " + r.item)
+    ? "refund"
+    : "review";
+}
+
+// The oldest month supplies the tail of the first complete statement cycle.
+// A payment on closing day belongs to the preceding statement.
+export function cardLedger(
+  card: Row<"saveCard">,
+  bills: Portfolio["saveBill"],
+  entries: Entry[] | null,
+  month: string,
+  today = localDay(),
+) {
+  const manual = (bills ?? []).filter((x) => x.card === card.id);
+  const end = month + "-" + lengthOf(month);
+  const asOf = end < today ? end : today;
+  const current = closingDate(card, month) > asOf ? monthAt(month, -1) : month;
+  const latest = manual.find((b) => b.month === month)?.month ?? current;
+  const rows = (entries ?? []).filter(
+    (r) =>
+      r.account === card.name && r.day <= asOf && month <= today.slice(0, 7),
+  );
+  const classified = rows.map((r) => ({
+    row: r,
+    type: movement(r, card, entries ?? []),
+  }));
+  const history: (BillAmounts & { status: string })[] = [...manual];
+  let carry = 0;
+  let forecast: BillAmounts | undefined;
+  let broughtForward = 0;
+  const amounts = (list: Entry[]) =>
+    list.reduce((n, r) => n + (r.kind === "收入" ? -r.amount : r.amount), 0);
+  const period = (m: string) => {
+    const start = closingDate(card, monthAt(m, -1)),
+      close = closingDate(card, m),
+      next = closingDate(card, monthAt(m, 1));
+    const charges: Entry[] = [],
+      pending: Entry[] = [],
+      payments: Entry[] = [],
+      review: Entry[] = [];
+    for (const { row, type } of classified) {
+      if (row.day <= start || row.day > next) continue;
+      if (type === "charge" || type === "refund")
+        (row.day <= close ? charges : pending).push(row);
+      if (type === "payment" && row.day > close) payments.push(row);
+      if (type === "review") review.push(row);
+    }
+    return { start, close, charges, pending, payments, review };
+  };
+  for (let i = 11; i >= 0; i--) {
+    const m = monthAt(month, -i);
+    if (m > current || month > today.slice(0, 7)) break;
+    const { charges, pending, payments } = period(m);
+    const known = manual.find((b) => b.month === m);
+    if (m === latest) broughtForward = carry;
+    const total = carry + amounts(charges);
+    const billed = Math.max(0, total);
+    const received = payments.reduce((n, r) => n + r.amount, 0);
+    const paid = Math.min(billed, received);
+    // Payments above the known balance may settle debt outside the window.
+    const net = total - paid;
+    const unbilled = Math.max(0, amounts(pending) + Math.min(0, net));
+    const estimate = {
+      month: m,
+      billed,
+      paid,
+      unbilled,
+      dueDate: dueDate(card, m),
+    };
+    if (
+      entries &&
+      (charges.length || pending.length || carry !== 0 || payments.length)
+    ) {
+      if (m === latest) forecast = estimate;
+      if (!known && (charges.length || carry > 0))
+        history.push({ ...estimate, status: "帳本預估" });
+    }
+    // A manually reconciled statement replaces that cycle, never add it twice.
+    carry = known ? known.billed - known.paid : net;
+  }
+  const saved = manual.find((b) => b.month === latest);
+  const bill = saved ?? forecast;
+  const selected = period(latest);
+  return {
+    bill,
+    forecast,
+    saved,
+    latest,
+    asOf,
+    ...selected,
+    broughtForward,
+    netCharges: amounts(selected.charges),
+    history: history.sort((a, b) => b.month.localeCompare(a.month)),
+    available: bill
+      ? Math.max(0, card.limit - bill.billed + bill.paid - bill.unbilled)
+      : null,
+  };
+}
+
 // A statement closed last month may still be due this month. Never sum
 // different months for the same card, since each bill includes carry-over.
 export function cardReminders(
   p: Portfolio | undefined,
   accounts: { name: string; balance: number }[] | null,
   today = localDay(),
+  entries?: Entry[] | null,
 ) {
   const result: string[] = [];
   for (const card of p?.saveCard ?? []) {
-    const latest = p?.saveBill
-      ?.filter((b) => b.card === card.id && b.month <= today.slice(0, 7))
-      .sort((a, b) => b.month.localeCompare(a.month))[0];
+    const ledger =
+      entries && p
+        ? cardLedger(card, p.saveBill, entries, today.slice(0, 7), today)
+        : null;
+    const latest =
+      ledger?.bill ??
+      p?.saveBill
+        ?.filter((b) => b.card === card.id && b.month <= today.slice(0, 7))
+        .sort((a, b) => b.month.localeCompare(a.month))[0];
     if (!latest) continue;
     const balance = card.debit
       ? accounts?.find((x) => x.name === card.debit)?.balance
@@ -195,7 +339,7 @@ export function cardReminders(
     const due = dueInfo(latest, balance, today);
     if (!due.left) continue;
     const issue =
-      latest.status === "扣款失敗"
+      "status" in latest && latest.status === "扣款失敗"
         ? "扣款失敗"
         : due.warning
           ? "扣款帳戶餘額不足"
@@ -204,7 +348,12 @@ export function cardReminders(
             : "";
     if (issue || due.days <= 7)
       result.push(
-        [card.name, latest.month + " 帳單", due.label, issue]
+        [
+          card.name,
+          latest.month + (latest === ledger?.forecast ? " 預估帳單" : " 帳單"),
+          due.label,
+          issue,
+        ]
           .filter(Boolean)
           .join(" · "),
       );

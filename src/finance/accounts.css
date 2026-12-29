@@ -306,3 +306,26 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+.pfCredit {
+  font-size: 13px;
+  color: var(--sub);
+  padding-block: 8px;
+}
+.pfCredit b {
+  display: block;
+  color: var(--ink);
+  font-size: 16px;
+}
+.pfLedger h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin-top: 14px;
+}
+.pfLedger p {
+  font-size: 13px;
+  line-height: 1.65;
+}
+.pfLedger > summary {
+  color: var(--blue);
+  min-height: 44px;
+}

@@ -25,7 +25,12 @@ export type Draft =
       rank: number;
     }
   | { action: "saveCard"; old?: Row<"saveCard"> }
-  | { action: "saveBill"; old?: Row<"saveBill">; card: Row<"saveCard"> }
+  | {
+      action: "saveBill";
+      old?: Row<"saveBill">;
+      estimate?: Pick<Row<"saveBill">, "billed" | "paid" | "unbilled">;
+      card: Row<"saveCard">;
+    }
   | { action: "saveLoan"; old?: Row<"saveLoan"> }
   | { action: "savePayment"; old?: Row<"savePayment">; loan: Row<"saveLoan"> };
 const title: Record<Action, string> = {
@@ -58,7 +63,8 @@ export function AccountEditor({
     x.action === "saveAccount" ? x.old?.kind : "",
   );
   const today = localDay();
-  const defaults: Values = old ?? {};
+  const defaults: Values =
+    old ?? (x.action === "saveBill" ? x.estimate : undefined) ?? {};
   const accounts = (k: string) =>
     p.saveAccount
       ?.filter(
@@ -254,6 +260,9 @@ export function AccountEditor({
             <b>
               {x.card.name} · {d.month}
             </b>
+            {!old && x.estimate && (
+              <p>已帶入帳本預估，請依銀行帳單核對。儲存後優先採用手動金額。</p>
+            )}
             {field("billed", "本期應繳（含前期未繳）")}
             <div className="pfFields">
               {field("unbilled", "未出帳")}

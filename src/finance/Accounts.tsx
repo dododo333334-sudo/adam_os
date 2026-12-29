@@ -25,6 +25,8 @@ import {
   kinds,
   amortization,
   dueInfo,
+  cardLedger,
+  localDay,
   type Portfolio,
   type Update,
 } from "./portfolio";
@@ -249,19 +251,51 @@ function Cards({ p, d, money, hidden, open }: Pane) {
           新增卡片
         </button>
       </div>
+      {p.saveAccount
+        ?.filter(
+          (a) =>
+            a.kind === "信用卡" &&
+            !a.hidden &&
+            !cards?.some((c) => c.name === a.name),
+        )
+        .map((a) => {
+          const rows = d.transactions?.filter(
+            (r) =>
+              r.account === a.name &&
+              r.day.startsWith(d.month) &&
+              r.kind !== "內部移轉",
+          );
+          return (
+            <div key={a.id} className="panel pfInside mb-3">
+              <details>
+                <summary>
+                  {a.name} · 當月明細 {rows?.length ?? "—"} 筆
+                </summary>
+                {rows && <Transactions rows={rows} money={money} />}
+              </details>
+              <p>新增卡片並設定結帳日後，即可預估帳單。</p>
+            </div>
+          );
+        })}
       {!cards?.length && (
         <p>
           {cards
-            ? "請先將原帳戶分類為信用卡，再新增卡片。"
+            ? p.saveAccount?.some((a) => a.kind === "信用卡")
+              ? "請點「新增卡片」設定結帳日及額度。"
+              : "請到「帳戶 → 管理」將原帳戶分類為信用卡，再新增卡片。"
             : "信用卡管理尚未連線。"}
         </p>
       )}
       <div className="fGrid">
         {cards?.map((c, i) => {
-          const history = p.saveBill
-            ?.filter((b) => b.card === c.id)
-            .sort((a, b) => b.month.localeCompare(a.month));
-          const b = history?.find((b) => b.month === d.month);
+          const ledger = cardLedger(c, p.saveBill, d.transactions, d.month);
+          const { bill: b, history, saved, latest, forecast } = ledger;
+          const existing = p.saveBill?.find(
+            (x) => x.card === c.id && x.month === d.month,
+          );
+          const hasStatement =
+            !!saved || !!b?.billed || !!ledger.charges.length;
+          const current = d.month === localDay().slice(0, 7);
           const bank = c.debit
             ? d.accounts?.find((a) => a.name === c.debit)
             : undefined;
@@ -284,10 +318,20 @@ function Cards({ p, d, money, hidden, open }: Pane) {
                   </button>
                 </div>
                 <div className="bar">
-                  <span>本期尚應繳</span>
-                  {due && <span className="pfBadge">{due.label}</span>}
+                  <span>
+                    {latest} 尚應繳{b && !saved ? " · 預估" : ""}
+                  </span>
+                  {current && hasStatement && due && (
+                    <span className="pfBadge">{due.label}</span>
+                  )}
                 </div>
-                <strong>{money(due?.left)}</strong>
+                <strong>
+                  {hasStatement
+                    ? money(due?.left)
+                    : b
+                      ? "尚未結帳"
+                      : "資料不足"}
+                </strong>
                 <div className="bar">
                   <span>每月 {c.close} 日結帳</span>
                   <span>
@@ -297,7 +341,10 @@ function Cards({ p, d, money, hidden, open }: Pane) {
               </div>
               <div className="pfInside">
                 <details>
-                  <summary>本期帳單明細</summary>
+                  <summary>
+                    本期帳單明細 ·{" "}
+                    {saved ? "手動核對" : b ? "帳本預估" : "待核對"}
+                  </summary>
                   <div className="pfNums">
                     <div>
                       本期應繳<b>{money(b?.billed)}</b>
@@ -310,6 +357,75 @@ function Cards({ p, d, money, hidden, open }: Pane) {
                     </div>
                   </div>
                 </details>
+                <div className="bar pfCredit">
+                  <span>
+                    未出帳 <b>{money(b?.unbilled)}</b>
+                  </span>
+                  <span>
+                    剩餘額度 <b>{money(ledger.available)}</b>
+                  </span>
+                </div>
+                {d.transactions ? (
+                  <details className="pfLedger">
+                    <summary>
+                      刷卡明細 · {ledger.charges.length + ledger.pending.length}{" "}
+                      筆
+                    </summary>
+                    <p>
+                      {ledger.start} 結帳後至 {ledger.close}（含當日）
+                    </p>
+                    {forecast && (
+                      <>
+                        {ledger.broughtForward !== 0 && (
+                          <div className="bar">
+                            <span>前期結轉</span>
+                            <b>{money(ledger.broughtForward)}</b>
+                          </div>
+                        )}
+                        <div className="bar">
+                          <span>本期消費扣除退款</span>
+                          <b>{money(ledger.netCharges)}</b>
+                        </div>
+                      </>
+                    )}
+                    {ledger.charges.length ? (
+                      <Transactions rows={ledger.charges} money={money} />
+                    ) : (
+                      <p>此期查無刷卡紀錄。</p>
+                    )}
+                    {ledger.pending.length > 0 && (
+                      <>
+                        <h3>未出帳 · 截至 {ledger.asOf}</h3>
+                        <Transactions rows={ledger.pending} money={money} />
+                      </>
+                    )}
+                    {ledger.payments.length > 0 && (
+                      <>
+                        <h3>結帳後繳款</h3>
+                        <Transactions rows={ledger.payments} money={money} />
+                      </>
+                    )}
+                    {ledger.review.length > 0 && (
+                      <>
+                        <h3>其他移轉或待核對 · 未列入估算</h3>
+                        <Transactions rows={ledger.review} money={money} />
+                      </>
+                    )}
+                    {saved && forecast && (
+                      <p>
+                        帳本預估應繳 {money(forecast.billed)}，已繳{" "}
+                        {money(forecast.paid)}，未出帳{" "}
+                        {money(forecast.unbilled)}。上方採用手動帳單。
+                      </p>
+                    )}
+                    <p>
+                      依記帳日估算近 12
+                      期，可能缺少前期餘額或延遲入帳。請以銀行帳單為準。
+                    </p>
+                  </details>
+                ) : (
+                  <p>明細未連線</p>
+                )}
                 <div className="bar">
                   <small>信用額度 {money(c.limit)}</small>
                   <small>
@@ -322,14 +438,15 @@ function Cards({ p, d, money, hidden, open }: Pane) {
                 />
                 <div className="bar">
                   <span>{c.debit || "未設定自動扣款"}</span>
-                  <b>{b?.status ?? "尚無帳單"}</b>
+                  <b>{saved?.status ?? (b ? "帳本預估" : "尚無帳單")}</b>
                 </div>
-                {due &&
+                {current &&
+                  due &&
                   due.left > 0 &&
                   (due.warning ||
                     (c.debit && !bank) ||
                     due.days <= 7 ||
-                    b?.status === "扣款失敗") && (
+                    saved?.status === "扣款失敗") && (
                     <div className="pfAlert">
                       <AlertTriangle />
                       <span>
@@ -343,22 +460,28 @@ function Cards({ p, d, money, hidden, open }: Pane) {
                     </div>
                   )}
                 <div className="bar">
-                  <small>帳單月份 {d.month}</small>
+                  <small>核對月份 {d.month}</small>
                   <button
                     hidden={!editable}
-                    disabled={!editable || hidden || !history}
+                    disabled={!editable || hidden || !p.saveBill}
                     onClick={() =>
-                      open({ action: "saveBill", card: c, old: b })
+                      open({
+                        action: "saveBill",
+                        card: c,
+                        old: existing,
+                        estimate: latest === d.month ? forecast : undefined,
+                      })
                     }
                   >
-                    {b ? <Pencil /> : <Plus />}
-                    {b ? "編輯帳單" : "新增帳單"}
+                    {existing ? <Pencil /> : <Plus />}
+                    {existing ? "編輯帳單" : "新增帳單"}
                   </button>
                 </div>
                 <details>
-                  <summary>歷史帳單 · {history?.length ?? "未連線"}</summary>
-                  {history?.map((row) => (
-                    <div className="pfLine" key={row.id}>
+                  <summary>歷史帳單 · {history.length} 期</summary>
+                  {!p.saveBill && <p>手動帳單未連線</p>}
+                  {history.map((row) => (
+                    <div className="pfLine" key={row.month}>
                       <b>
                         {row.month} · {row.status}
                       </b>
