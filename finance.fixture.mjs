@@ -64,6 +64,7 @@ export async function mockGoogle(p) {
       contentType: "application/javascript",
       headers: { "Cache-Control": "no-store" },
       body: `window.google={accounts:{oauth2:{initTokenClient(config){
+     (window.prompts??=[]).push(config.prompt);
      window.grantOptions={id:config.client_id,scopes:config.scope,include:config.include_granted_scopes};
      return {requestAccessToken(){
        const result=window.grantMode;

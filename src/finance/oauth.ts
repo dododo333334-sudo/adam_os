@@ -61,10 +61,19 @@ let access = "",
   wall = 0,
   tick = 0,
   timeout: ReturnType<typeof setTimeout> | undefined;
+let renewAt = Infinity;
+export function renewalDelay() {
+  if (!Number.isFinite(renewAt)) return Infinity;
+  return Math.min(renewAt - Date.now(), tick - performance.now() - 300000);
+}
+export function consumeRenewal() {
+  renewAt = Infinity;
+}
 let expire: (() => void) | undefined;
 export function clearGoogle() {
   clearTimeout(timeout);
   access = "";
+  renewAt = Infinity;
   expire = undefined;
 }
 export function checkGoogle() {
@@ -79,14 +88,22 @@ export function authorization() {
   if (!access) throw Error("expired");
   return "Bearer " + access;
 }
-// Called synchronously in the user click handler. A late popup result cannot
+// Interactive requests start on a user click. A late popup result cannot
 // restore a cancelled session, even when the user has since reconnected.
-export function authorizeGoogle(signal: AbortSignal, onExpiry: () => void) {
-  clearGoogle();
+export function authorizeGoogle(
+  signal: AbortSignal,
+  onExpiry: () => void,
+  automatic = false,
+  verify?: (candidate: string) => Promise<void>,
+) {
+  if (!automatic) clearGoogle();
   return new Promise<void>((resolve, reject) => {
     if (signal.aborted) return reject(Error("cancelled"));
     let done = false;
-    const timer = setTimeout(() => finish("cancelled"), 120000);
+    let timer = setTimeout(
+      () => finish("cancelled"),
+      automatic ? 12000 : 120000,
+    );
     const cancel = () => finish("cancelled");
     function finish(error?: string) {
       if (done) return;
@@ -105,10 +122,10 @@ export function authorizeGoogle(signal: AbortSignal, onExpiry: () => void) {
           client_id: clientId,
           scope: sheets + " " + email,
           include_granted_scopes: false,
-          prompt: "select_account",
+          prompt: automatic ? "none" : "select_account",
           error_callback: (e) =>
             finish(e.type === "popup_closed" ? "cancelled" : "google"),
-          callback: (r) => {
+          callback: async (r) => {
             if (done || signal.aborted) return;
             if (r.error)
               return finish(
@@ -127,14 +144,38 @@ export function authorizeGoogle(signal: AbortSignal, onExpiry: () => void) {
             if (!r.access_token || !Number.isFinite(lifetime) || lifetime <= 0)
               return finish("expired");
             const duration = Math.min(lifetime, 86400000);
+            const deadline = Date.now() + duration;
+            const until = performance.now() + duration;
+            if (verify) {
+              clearTimeout(timer);
+              timer = setTimeout(() => finish("timeout"), 35000);
+              try {
+                await verify("Bearer " + r.access_token);
+              } catch (error) {
+                return finish(
+                  error instanceof Error ? error.message : "google",
+                );
+              }
+              if (done || signal.aborted) return;
+              checkGoogle();
+              if (!access || done || signal.aborted) return finish("expired");
+            }
+            const remaining = Math.min(
+              deadline - Date.now(),
+              until - performance.now(),
+            );
+            if (remaining <= 0) return finish("expired");
+            clearGoogle();
             access = r.access_token;
-            wall = Date.now() + duration;
-            tick = performance.now() + duration;
+            wall = deadline;
+            tick = until;
+            // Do not loop on unusually short grants.
+            renewAt = remaining > 360000 ? wall - 300000 : Infinity;
             expire = onExpiry;
             timeout = setTimeout(() => {
               clearGoogle();
               onExpiry();
-            }, duration);
+            }, remaining);
             finish();
           },
         })

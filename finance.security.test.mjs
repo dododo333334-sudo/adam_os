@@ -82,7 +82,7 @@ async function page(port, context) {
   });
   await p.clock.install();
   await p.goto(url(port));
-  await see(p, "尚未連線");
+  await see(p, context ? "已連線" : "尚未連線");
   return p;
 }
 try {
@@ -185,18 +185,36 @@ try {
   await p.getByRole("link", { name: "財務中心" }).click();
   await see(p, "已連線");
   await p.clock.fastForward(60001);
-  await see(p, "已逾 30 分鐘，請重新解鎖");
-  assert.equal(await p.locator(".fAsset").count(), 0);
-  await connect(p);
+  await see(p, "已連線");
+  const previous = calls;
+  const renewed = p.waitForResponse(
+    (r) => r.url() === runURL(readId) && r.request().method() === "POST",
+  );
+  await p.clock.fastForward(25 * 60000);
+  await p.waitForFunction(() => window.prompts.at(-1) === "none");
+  await renewed;
+  await p.waitForLoadState("networkidle");
+  assert.equal(calls, previous + 1);
+  await p.clock.fastForward(6 * 60000);
+  await see(p, "已連線");
+  await grant("blocked");
+  await p.clock.fastForward(49 * 60000);
+  await see(p, "無法自動續連，Google 授權到期後請重新授權。");
+  await see(p, "已連線");
+  await p.clock.fastForward(6 * 60000);
+  await see(p, "Google 授權已過期，請重新授權。");
+  await grant("ok");
+  await click(p, "重新授權");
+  await see(p, "已連線");
   const tab = await page(3003, p.context());
-  await connect(tab);
+  assert.deepEqual(await tab.evaluate(() => window.prompts), ["none"]);
   await click(tab, "鎖定");
   await see(p, "已鎖定");
   assert.equal(await p.locator(".fAsset").count(), 0);
   await tab.close();
   await p.close();
   console.log(
-    "Google-only build, navigation, fixed expiry and cross-tab lock OK",
+    "Google-only build, navigation, renewal, blocked popup fallback and cross-tab lock OK",
   );
   const test = await page(3002);
   await connect(test);
@@ -213,7 +231,47 @@ try {
   blocked = false;
   await connect(test);
   await test.reload();
+  await see(test, "已連線");
+  assert.deepEqual(await test.evaluate(() => window.prompts), ["none"]);
+  blocked = true;
+  await test.clock.fastForward(55 * 60000);
+  await see(test, "帳號驗證失敗，請使用本人 Google 帳號。");
+  assert.equal(await test.locator(".fAsset").count(), 0);
+  blocked = false;
+  await connect(test);
+  await test.addInitScript(() => {
+    if (!window.sessionStorage.getItem("tested")) {
+      window.grantMode = "blocked";
+      window.sessionStorage.setItem("tested", "1");
+    }
+  });
+  await test.reload();
+  await see(test, "Google 授權已過期，請重新授權。");
+  assert.deepEqual(await test.evaluate(() => window.prompts), ["none"]);
+  await test.evaluate(() => {
+    window.grantMode = "ok";
+  });
+  await click(test, "重新授權");
+  await see(test, "已連線");
+  blocked = true;
+  await test.reload();
+  await see(test, "帳號驗證失敗，請使用本人 Google 帳號。");
+  assert.equal(await test.locator(".fAsset").count(), 0);
+  blocked = false;
+  await connect(test);
+  await test.evaluate(() => {
+    window.grantMode = "pending";
+  });
+  await test.clock.fastForward(55 * 60000);
+  await test.waitForFunction(() => !!window.completeGrant);
+  await click(test, "中斷連線並清除畫面資料");
+  await test.evaluate(() => window.completeGrant());
+  await test.reload();
   await see(test, "尚未連線");
+  await test
+    .getByRole("button", { name: "連線", exact: true, disabled: false })
+    .waitFor();
+  assert.equal(await test.evaluate(() => window.prompts), undefined);
   assert.equal(await test.locator(".fAsset").count(), 0);
   assert(
     await test.evaluate(
