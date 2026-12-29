@@ -125,7 +125,10 @@ function intactPair_(rs) {
 function logRows_(settings) {
   return settings.get("操作紀錄").getDataRange().getValues().slice(1);
 }
-function exposeJournal_(month, grid, settings) {
+function exposeJournal_(month, grid, settings, span) {
+  const [year, m] = month.split("-").map(Number);
+  const first = new Date(Date.UTC(year, m - span, 1)).toISOString().slice(0, 7);
+  const inWindow = (day) => day.slice(0, 7) >= first && day.slice(0, 7) <= month;
   const deleted = [];
   const logs = new Map(logRows_(settings).map((row) => [row[0], row]));
   for (const { id, expected, rs } of groupRows_(grid, "明細").values()) {
@@ -139,7 +142,7 @@ function exposeJournal_(month, grid, settings) {
       ) {
         const prev = JSON.parse(log[3]).before[0];
         const day = calendar_(prev[0]);
-        if (day.startsWith(month))
+        if (inWindow(day))
           deleted.push({ id, expected, day, item: prev[4], amount: prev[5] });
       }
       continue;
@@ -167,7 +170,7 @@ function exposeJournal_(month, grid, settings) {
     const [date, value] = rs[0].vals;
     if (!date || String(date).includes("~")) continue;
     const day = calendar_(date);
-    if (day.startsWith(month))
+    if (inWindow(day))
       days.push({
         id,
         expected,

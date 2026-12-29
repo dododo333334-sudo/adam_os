@@ -64,19 +64,19 @@ GitHub Pages 為公開靜態網站。同一帳號 github.io 底下的專案共�
 
 「恢復與活動」獨立顯示近 90 天已匯入試算表的健康紀錄。點選睡眠、靜止心率或 HRV 卡片，或用選單切換其他指標。選取量測日可比較當日數值與之前 14 天的平均。各指標最近一次量測日期可能不同。網站不直接存取 iPhone 或 Apple 健康。
 
-## 財務中心 · 第四階段唯讀驗收
+## 財務中心 · Google 登入
 
 原網站「財務管理 → 財務中心」沿用 `#/finance`、`#/finance/analysis`、`#/finance/budget`、`#/finance/accounts`。「個人記帳」保留原連結，新增「對帳」`#/finance/reconcile` 與「顧問」`#/finance/advisor`。
 
-請依 [Google 隔離實機驗收指南](finance-script/GOOGLE-ACCEPTANCE.md) 產生唯一入口的 API 執行檔。GitHub Pages 僅在原儲存庫 main 發布，依工作流程的正式部署 ID 決定帳本存取模式。一般本機建置未設定時不會要求 Google 授權或顯示範例資料。Google Identity Services Token Model 取得短效權杖後，使用同一把財務金鑰呼叫 scripts.run。正式帳本須另依[正式唯讀設定](finance-script/LIVE.md)建置，隔離版只讀取虛構試算表。[可編輯版](finance-script/EDIT.md)須另設獨立 API 執行檔。同一專案共用指令碼屬性，退回唯讀時須恢復 LIVE_READONLY 並清空編輯版部署 ID 後重建。記帳本的既有寫入端是秘書長。
+財務中心以本人 Google 帳號授權，無須輸入財務金鑰。GitHub Pages 只在原儲存庫 main 注入 API 執行檔的公開部署 ID。先前已安裝的編輯版請依[同一部署升級說明](finance-script/EDIT.md)更新 Finance.gs，保留部署 ID、Google Cloud 專案和帳本。一般本機建置不會連線或顯示示範資料。另見[隔離驗收](finance-script/GOOGLE-ACCEPTANCE.md)及[唯讀設定](finance-script/LIVE.md)。
 
 - 總覽先看淨資產、可動用資金與預算餘額。展開「近 12 個月趨勢」才會切換圖表月份，收起時回到查詢月。由待處理事項可進入信用卡、核對付款或展開消費提醒。
 - 「近期交易」的「全部」直接進入分析的「交易查詢」。按日期查看可展開月曆，更多篩選提供分類、收支和帳戶。消費概況仍可從圓環查看各項目。
 - 預算保留出勤天數，展開「預算怎麼算」可核對基本額、出勤加額與調整。帳戶先顯示目前餘額，資產分布、卡片帳單明細與貸款本金趨勢按需展開。
 - 點眼睛只遮住金額，圖形與百分比仍可見。借出裝置前請鎖定。固定 30 分鐘、Google 授權失效、重新整理或手動中斷皆須重新解鎖。切換工具與更新不延長時間。
-- 核准來源及支援 WebAuthn PRF 的裝置可在成功連線後選擇「記住此裝置」。更換端點須重新註冊，Google 授權仍須有效。
+- 可編輯版一次載入查詢月與前 11 個月，換月優先使用記憶體資料。按「更新」可讀取秘書長或其他裝置的新紀錄。儲存後會重新讀取。
 
-詳見[裝置與金鑰](finance-script/SECURITY.md)、[資料契約與本機測試](finance-script/README.md)及[帳戶、信用卡與貸款](finance-script/PORTFOLIO.md)。本版未建立觸發條件。
+詳見[登入與鎖定](finance-script/SECURITY.md)、[資料契約與本機測試](finance-script/README.md)及[帳戶、信用卡與貸款](finance-script/PORTFOLIO.md)。本版未建立觸發條件。
 
 ### 對帳與顧問的隔離測試
 

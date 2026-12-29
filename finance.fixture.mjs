@@ -13,7 +13,7 @@ export const operation = (data) => ({
   done: true,
   response: {
     result: JSON.stringify({
-      source: "adam-sheets-v1",
+      source: "adam-sheets-v2",
       ...(data.error ? { error: data.error } : { data }),
     }),
   },
@@ -22,7 +22,9 @@ export function command(body) {
   assert.equal(body.function, "financeRead");
   assert.equal(body.devMode, false);
   assert.equal(body.parameters.length, 1);
-  return JSON.parse(body.parameters[0]);
+  const payload = JSON.parse(body.parameters[0]);
+  assert(!Object.hasOwn(payload, "key"));
+  return payload;
 }
 export async function testClient(browser = false) {
   const [result] = await build({

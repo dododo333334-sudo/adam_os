@@ -1,3 +1,4 @@
+import { monthAt } from "./metrics";
 import { inbox } from "./review";
 import { portfolio, type Update } from "./portfolio";
 import { z } from "zod";
@@ -54,7 +55,7 @@ const errors = {
   uncertain: "無法確認寫入結果。請重新連線並核對帳本，勿重複送出。",
   duplicate: "可能已記帳，請先核對。",
   busy: "其他操作進行中，請稍後重試。",
-  unauthorized: "身分或金鑰驗證失敗，請重新連線。",
+  unauthorized: "帳號驗證失敗，請使用本人 Google 帳號。",
   schema: "欄位或格式不合，請核對試算表。",
   missing: "缺少必要分頁，請核對試算表。",
   marker: "無法辨識出勤標記，請核對格式。",
@@ -123,8 +124,8 @@ async function post<T>(
   if (!result.success) throw Error("schema");
   return result.data;
 }
-// The pinned editor checks the owner, then rejects {} before key verification,
-// locking, or any Sheets call. Never treat this as an unlocked session.
+// The pinned editor checks the owner, then rejects {} before locking
+// or any Sheets call. Never treat this as an unlocked session.
 export async function checkEditor(signal: AbortSignal) {
   if (!configured || !journalMode) throw Error("deployment");
   const raw = await execute("{}", signal);
@@ -209,10 +210,10 @@ async function execute(payload: string, signal: AbortSignal) {
     if (
       raw?.source !==
       (journalMode
-        ? "adam-journal-v1"
+        ? "adam-journal-v2"
         : liveLedger
-          ? "adam-ledger-readonly-v1"
-          : "adam-sheets-v1")
+          ? "adam-ledger-readonly-v2"
+          : "adam-sheets-v2")
     )
       throw Error("deployment");
     if (authorization() !== auth) throw Error("expired");
@@ -228,9 +229,9 @@ async function execute(payload: string, signal: AbortSignal) {
     signal.removeEventListener("abort", cancel);
   }
 }
-export function loadMonth(value: string, key: string, signal: AbortSignal) {
+export function loadMonth(value: string, signal: AbortSignal) {
   return post(
-    { action: "month", month: month.parse(value), key },
+    { action: "month", month: month.parse(value) },
     z.strictObject({
       version: z.literal(1),
       timeZone: z.literal("Asia/Taipei"),
@@ -252,13 +253,12 @@ const rule = z.strictObject({
 export function saveBudget(
   value: string,
   input: z.infer<typeof rule>,
-  key: string,
   signal: AbortSignal,
 ) {
   const parsed = rule.safeParse(input);
   if (!parsed.success || !month.safeParse(value).success) throw Error("schema");
   return post(
-    { action: "saveBudget", month: value, rule: parsed.data, key },
+    { action: "saveBudget", month: value, rule: parsed.data },
     z.strictObject({
       version: z.literal(1),
       month: z.literal(value),
@@ -313,7 +313,7 @@ const dashboard = z.strictObject({
         ),
       }),
     )
-    .length(12),
+    .length(journalMode ? 23 : 12),
   goals: z.array(goal.extend(meta)).nullable(),
   fixed: z.array(fixed.extend(meta)).nullable(),
   accounts: z.array(z.strictObject({ name: str, balance: num })).nullable(),
@@ -391,31 +391,24 @@ export type Mutation =
         data: z.infer<typeof goal> | Fixed;
       };
     };
-export function fetchDashboard(
-  value: string,
-  key: string,
-  signal: AbortSignal,
-) {
+export function fetchDashboard(value: string, signal: AbortSignal) {
   return post(
-    { action: "dashboard", month: month.parse(value), key },
+    { action: "dashboard", month: month.parse(value) },
     dashboard.refine(
       (d) =>
         (!journalMode || !!d.journal) &&
         d.month === value &&
-        d.months[0].month === value,
+        d.months[0].month === value &&
+        (!journalMode ||
+          d.months.every((m, i) => m.month === monthAt(value, -i))),
     ),
     signal,
   );
 }
-export function commit(
-  value: string,
-  m: Mutation,
-  key: string,
-  signal: AbortSignal,
-) {
+export function commit(value: string, m: Mutation, signal: AbortSignal) {
   if (typeof m.rule.expected === "string")
     return post(
-      { ...m, month: value, key },
+      { ...m, month: value },
       z.strictObject({
         version: z.literal(3),
         month: z.literal(value),
@@ -423,9 +416,9 @@ export function commit(
       }),
       signal,
     );
-  if (m.action === "saveBudget") return saveBudget(value, m.rule, key, signal);
+  if (m.action === "saveBudget") return saveBudget(value, m.rule, signal);
   return post(
-    { ...m, month: value, key },
+    { ...m, month: value },
     z.strictObject({
       version: z.literal(2),
       month: z.literal(value),

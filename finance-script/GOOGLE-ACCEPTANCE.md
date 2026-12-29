@@ -34,7 +34,7 @@ node finance.test.mjs
 
 在專案設定勾選顯示資訊清單，讓待部署的程式只包含上述兩個檔案。確認「服務」有 Sheets v4，函式選單只見 financeRead。不可混入固定範例、原始 Code.gs、Portfolio.gs、Sandbox.gs、Web App、編輯器初始化或快照函式。不要直接從編輯器手動執行沒有參數的 financeRead。現有虛構試算表已建立，不要重跑初始化或建立觸發條件。
 
-若日後需從空白重建虛構表，只能在沒有任何部署、沒有試算表 ID 的隔離編輯器使用 `Code.gs`、`Portfolio.gs`、`sandbox/Sandbox.gs` 和 `sandbox/appsscript.json`。此管理流程有試算表寫入權限。先設下表的使用者、摘要及查詢清單，執行 createFinanceSandbox、previewFinance，核對原始欄位後依序執行 initializeFinance、initializePlanning、initializePortfolio、verifyFinanceSandbox。不得把管理流程部署為 API。僅將新虛構表的 ID 交給唯讀執行檔。
+若日後需從空白重建虛構表，只能在沒有任何部署、沒有試算表 ID 的隔離編輯器使用 `Code.gs`、`Portfolio.gs`、`sandbox/Sandbox.gs` 和 `sandbox/appsscript.json`。此管理流程有試算表寫入權限。先設下表的使用者及查詢清單，執行 createFinanceSandbox、previewFinance，核對原始欄位後依序執行 initializeFinance、initializePlanning、initializePortfolio、verifyFinanceSandbox。不得把管理流程部署為 API。僅將新虛構表的 ID 交給唯讀執行檔。
 
 ## 3. 指令碼屬性與部署
 
@@ -43,7 +43,6 @@ node finance.test.mjs
 | 屬性 | 要求 |
 | --- | --- |
 | FINANCE_USER | 本人隔離 Google 帳號的完整主要電子郵件，須與執行及有效使用者完全一致 |
-| FINANCE_KEY_SHA256 | [金鑰設定](SECURITY.md)所產生的 64 位小寫摘要，保留單一金鑰。禁止貼原文 |
 | FINANCE_SHEET_ID | 已完成初始化的虛構試算表 ID，非完整網址。先人工確認表名、權限、時區 Asia/Taipei |
 | FINANCE_ENVIRONMENT | `SANDBOX`，大小寫須一致 |
 | FINANCE_ACTIONS | `month,dashboard`，缺漏或混入寫入操作時拒絕 |
@@ -61,10 +60,10 @@ npm exec -- vite preview --host localhost --port 3010 --strictPort
 ```
 
 1. 在電腦開啟 [本機財務中心](http://localhost:3010/adam_os/#/finance)。點月份選擇 2032 年 2 月，點連線，在 Google 彈窗選測試帳號，確認權限。若取消、拒絕或關閉，應可重試且無財務資料。
-2. 輸入錯誤的測試金鑰應拒絕。重新連線並輸入正確測試金鑰，核對預算出勤 **1 天**、分析支出 **74 元**、帳戶「測試錢包」餘額 **926 元**。空白來源保持資料不足。切換月份及六個頁面（總覽、分析、預算、帳戶、對帳、顧問），所有編輯動作均不可用。
+2. 授權成功後直接讀取。核對預算出勤 **1 天**、分析支出 **74 元**、帳戶「測試錢包」餘額 **926 元**。空白來源保持資料不足。切換月份及六個頁面（總覽、分析、預算、帳戶、對帳、顧問），所有編輯動作均不可用。
 3. 若要證明即時讀取，可由擁有者在可拋棄的虛構副本手動變更一筆項目名稱，按更新後核對，再復原並重新整理。這個動作不透過網站寫入。也可核對另一個已有不同資料的月份。確認試算表版本紀錄沒有來自 API 的修改。
 4. 測試錯誤帳號、撤銷權限、斷線、手動鎖定、重新整理及固定 30 分鐘鎖定。權杖提早失效會要求重新授權。授權失敗應清空資料。不要匯出 HAR、複製請求或截取含憑證的畫面。
-5. [裝置驗證](SECURITY.md)需另行審核完整來源。可在安全的測試環境於建置時額外指定 `VITE_FINANCE_DEVICE_ORIGIN=http://localhost:3010`。未指定時使用手動輸入。舊端點的加密紀錄需重新註冊。iPhone 無法用手機的 localhost 連到電腦。須待核准的 HTTPS 測試來源具備此分支與新部署 ID 後，分別在 Safari、主畫面 PWA 驗證彈窗返回、PRF、鎖定及清除。
+5. 在 iPhone Safari 及主畫面 PWA 分別核對授權彈窗、切回頁面、手動鎖定與重新登入。
 
 原站 [Adam OS 財務中心](https://dododo333334-sudo.github.io/adam_os/#/finance) 由 main 自動發布，設定 `VITE_FINANCE_EDIT_DEPLOYMENT_ID` 時使用[共用帳本編輯版](EDIT.md)，清空後重新建置即可改用[正式唯讀設定](LIVE.md) 的 `VITE_FINANCE_LIVE_DEPLOYMENT_ID`。隔離測試請在本機進行。GitHub Pages 共用來源未開放裝置記憶。
 
@@ -72,7 +71,7 @@ npm exec -- vite preview --host localhost --port 3010 --strictPort
 
 - 授權服務無法載入或彈窗遭擋，先檢查網路、瀏覽器彈窗政策、用戶端、完整來源及測試使用者。由使用者重新點擊授權。
 - 401 或權杖已過期，重新授權。403 或無查詢權限，核對 API 啟用、專案一致、部署擁有者、範圍和屬性。404 或版本不符，核對新 API 執行檔 ID 與版本後重建前端。
-- 身分或金鑰不符時，僅在本機核對帳號與摘要。資料讀取失敗時，核對 Sheets v4、該帳號的讀取權、試算表時區、欄名及[資料字典](README.md)。若傳輸失敗，不改成匿名、no-cors 或跨站 Cookie。
+- 身分不符時，僅在本機核對本人帳號。資料讀取失敗時，核對 Sheets v4、該帳號的讀取權、試算表時區、欄名及[資料字典](README.md)。若傳輸失敗，不改成匿名、no-cors 或跨站 Cookie。
 - 停用時中斷各瀏覽器的連線，必要時封存本次隔離部署。不要調整共用正式屬性或其他部署。裝置清除與 Google 的第三方授權撤銷分開管理。
 
 [Google Token Model](https://developers.google.com/identity/oauth2/web/guides/use-token-model) · [執行 Apps Script](https://developers.google.com/apps-script/api/how-tos/execute) · [scripts.run](https://developers.google.com/apps-script/api/reference/rest/v1/scripts/run) · [Sheets 權限](https://developers.google.com/workspace/sheets/api/scopes)

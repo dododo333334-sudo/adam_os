@@ -4,12 +4,12 @@ function financeRead(payload) {
   const settingsEnabled = /* SETTINGS */ false;
   const editing = /* EDIT */ false;
   const source = editing
-    ? "adam-journal-v1"
+    ? "adam-journal-v2"
     : settingsEnabled
-      ? "adam-settings-v1"
+      ? "adam-settings-v2"
       : live
-        ? "adam-ledger-readonly-v1"
-        : "adam-sheets-v1";
+        ? "adam-ledger-readonly-v2"
+        : "adam-sheets-v2";
   const summaries = [];
   const grid = new Map();
   // SHARED_READERS
@@ -96,11 +96,10 @@ function financeRead(payload) {
     require_(typeof payload === "string" && payload.length < 4096);
     const q = JSON.parse(payload);
     require_(
-      (settingsEnabled || fields_(q, ["action", "month", "key"])) &&
+      (settingsEnabled || fields_(q, ["action", "month"])) &&
         typeof q.month === "string" &&
         monthPattern.test(q.month),
     );
-    require_(validKey_(q.key, p.FINANCE_KEY_SHA256), "unauthorized");
     if (settingsEnabled) return settingsRequest_(p, q);
     const allowed = (p.FINANCE_ACTIONS || "").split(",").map((x) => x.trim());
     require_(

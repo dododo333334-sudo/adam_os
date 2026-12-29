@@ -228,7 +228,6 @@ function captureMonthEnd() {
     require_(
       email &&
         email === props.FINANCE_USER &&
-        /^[a-f0-9]{64}$/.test(props.FINANCE_KEY_SHA256) &&
         props.FINANCE_SNAPSHOT_ENABLED === "yes",
       "unauthorized",
     );

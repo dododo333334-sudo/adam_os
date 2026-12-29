@@ -60,8 +60,8 @@ function ledgerAttendance_(rows, summaries) {
 }
 
 // Aggregate only. Never manufacture attendance dates or double count overlapping rows.
-function ledgerDashboard_(book, month, summaries) {
-  const data = dashboard_(book, month);
+function ledgerDashboard_(book, month, summaries, span = 1) {
+  const data = dashboard_(book, month, span);
   if (data.issues.some((x) => x.startsWith("出勤"))) return data;
   for (const row of data.months) {
     const spans = summaries.filter(

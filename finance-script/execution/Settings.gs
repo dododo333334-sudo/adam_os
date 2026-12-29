@@ -22,7 +22,7 @@ function settingsRequest_(p, q) {
   require_(
     fields_(
       q,
-      write ? ["action", "key", "month", "rule"] : ["action", "key", "month"],
+      write ? ["action", "month", "rule"] : ["action", "month"],
     ),
   );
   const lock = LockService.getScriptLock();
@@ -33,7 +33,6 @@ function settingsRequest_(p, q) {
     const current = ownerProperties_();
     for (const name of [
       "FINANCE_USER",
-      "FINANCE_KEY_SHA256",
       "FINANCE_SHEET_ID",
       "FINANCE_SETTINGS_ACTIONS",
       "FINANCE_ENVIRONMENT",
@@ -106,8 +105,9 @@ function settingsRequest_(p, q) {
         settings.get(name) || ledger.getSheetByName(name),
     };
     if (!write) {
-      const info = editing ? exposeJournal_(q.month, grid, settings) : null;
-      const data = ledgerDashboard_(combined, q.month, summaries);
+      const span = editing ? 12 : 1;
+      const info = editing ? exposeJournal_(q.month, grid, settings, span) : null;
+      const data = ledgerDashboard_(combined, q.month, summaries, span);
       for (const row of data.months)
         for (const cap of row.limits)
           cap.amount =
