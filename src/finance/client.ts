@@ -84,6 +84,7 @@ async function post<T>(
   body: { action: string; [key: string]: unknown },
   reply: z.ZodType<T>,
   signal: AbortSignal,
+  candidate?: string,
 ) {
   if (!configured) throw Error("unavailable");
   if (
@@ -109,7 +110,7 @@ async function post<T>(
     throw Error("permission");
   if (!editable && !["month", "dashboard"].includes(body.action))
     throw Error("permission");
-  const raw = await execute(JSON.stringify(body), signal);
+  const raw = await execute(JSON.stringify(body), signal, candidate);
   if (Object.hasOwn(raw, "error")) {
     const code = raw.error;
     if (
@@ -134,8 +135,12 @@ export async function checkEditor(signal: AbortSignal) {
   if (raw.error !== "invalid" || Object.hasOwn(raw, "data"))
     throw Error("deployment");
 }
-async function execute(payload: string, signal: AbortSignal) {
-  const auth = authorization();
+async function execute(
+  payload: string,
+  signal: AbortSignal,
+  candidate?: string,
+) {
+  const auth = candidate ?? authorization();
   const controller = new AbortController();
   const cancel = () => controller.abort();
   signal.throwIfAborted();
@@ -216,7 +221,7 @@ async function execute(payload: string, signal: AbortSignal) {
           : "adam-sheets-v2")
     )
       throw Error("deployment");
-    if (authorization() !== auth) throw Error("expired");
+    if (!candidate && authorization() !== auth) throw Error("expired");
     return raw as { error?: unknown; data?: unknown };
   } catch (e) {
     if (controller.signal.aborted) throw Error("timeout");
@@ -391,7 +396,11 @@ export type Mutation =
         data: z.infer<typeof goal> | Fixed;
       };
     };
-export function fetchDashboard(value: string, signal: AbortSignal) {
+export function fetchDashboard(
+  value: string,
+  signal: AbortSignal,
+  candidate?: string,
+) {
   return post(
     { action: "dashboard", month: month.parse(value) },
     dashboard.refine(
@@ -403,6 +412,7 @@ export function fetchDashboard(value: string, signal: AbortSignal) {
           d.months.every((m, i) => m.month === monthAt(value, -i))),
     ),
     signal,
+    candidate,
   );
 }
 export function commit(value: string, m: Mutation, signal: AbortSignal) {

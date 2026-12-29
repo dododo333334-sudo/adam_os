@@ -1,11 +1,23 @@
 import { clearMonths } from "./months";
 import { clearGoogle, checkGoogle } from "./oauth";
-// The deadline is fixed when Google authorization succeeds, not on each read.
-const lifetime = 30 * 60 * 1000;
-let unlocked = false,
-  wall = 0,
-  monotonic = 0,
-  timer: number | undefined;
+let unlocked = false;
+// Only a preference. Every restore still needs a fresh Google grant and server check.
+const preference = "adam-os.finance.resume.v1";
+export function resumeEnabled() {
+  try {
+    return localStorage.getItem(preference) === "yes";
+  } catch {
+    return false;
+  }
+}
+export function rememberResume(enabled: boolean) {
+  try {
+    if (enabled) localStorage.setItem(preference, "yes");
+    else localStorage.removeItem(preference);
+  } catch {
+    /* Storage may be disabled. */
+  }
+}
 const events = new EventTarget();
 const channel =
   typeof BroadcastChannel === "function"
@@ -15,7 +27,7 @@ export function lock(reason = "已鎖定", notify = false) {
   clearGoogle();
   unlocked = false;
   clearMonths();
-  window.clearTimeout(timer);
+  if (notify) rememberResume(false);
   events.dispatchEvent(new CustomEvent("lock", { detail: reason }));
   if (notify) channel?.postMessage("lock");
 }
@@ -25,25 +37,12 @@ export function onLock(fn: (reason: string) => void) {
   return () => events.removeEventListener("lock", listener);
 }
 export function isUnlocked() {
-  if (unlocked) {
-    const elapsed = Date.now() - wall;
-    if (
-      elapsed < 0 ||
-      elapsed >= lifetime ||
-      performance.now() - monotonic >= lifetime
-    )
-      lock("已逾 30 分鐘，請重新解鎖");
-  }
   checkGoogle();
   return unlocked;
 }
 export function startSession() {
-  window.clearTimeout(timer);
   clearMonths();
   unlocked = true;
-  wall = Date.now();
-  monotonic = performance.now();
-  timer = window.setTimeout(() => lock("已逾 30 分鐘，請重新解鎖"), lifetime);
 }
 channel?.addEventListener("message", () => lock());
 window.addEventListener("pagehide", () => lock());

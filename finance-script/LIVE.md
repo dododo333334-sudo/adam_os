@@ -21,7 +21,7 @@
 
 ## 開發與發布
 
-執行 `node finance-script/execution/build.mjs --live`，只使用 finance-executable/live 下兩個檔案。未加 --live 仍產生隔離版，兩個版本互相拒絕對方的環境設定。前端建置只傳入公開 API 執行檔 ID 至 `VITE_FINANCE_LIVE_DEPLOYMENT_ID`，禁止傳入試算表 ID 或任何私密值。不要將隔離部署 ID 設為正式部署。授權與資料只保留於記憶體，30 分鐘後自動鎖定。
+執行 `node finance-script/execution/build.mjs --live`，只使用 finance-executable/live 下兩個檔案。未加 --live 仍產生隔離版，兩個版本互相拒絕對方的環境設定。前端建置只傳入公開 API 執行檔 ID 至 `VITE_FINANCE_LIVE_DEPLOYMENT_ID`，禁止傳入試算表 ID 或任何私密值。不要將隔離部署 ID 設為正式部署。授權與資料只保留於記憶體，有效時間依 Google 授權，手動鎖定會停止自動恢復。
 
 對正式版僅查詢明細 A:I、帳戶 A:G、出勤 A:B。台北或 Etc/GMT 的日曆日照原日期讀取，不轉移到前後一天。支援整數日期序號、YYYY-MM-DD、布林出勤及「有」。同月不相交的未記日期區間只加總天數，跨月或重疊標示待確認。未建立的預算、資產歷史及其他來源保持缺資料。帳戶餘額為目前值，並非查詢月份的月底快照。
 

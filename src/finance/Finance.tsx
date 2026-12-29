@@ -32,9 +32,18 @@ import {
 import { metrics, monthAt } from "./metrics";
 import { Overview, Analysis, Planning, type Edit, Editor } from "./Views";
 import { cachedMonth, cacheWindow, clearMonths } from "./months";
-import { isUnlocked, startSession, onLock, lock } from "./session";
+import {
+  isUnlocked,
+  startSession,
+  onLock,
+  lock,
+  rememberResume,
+  resumeEnabled,
+} from "./session";
 import {
   authorizeGoogle,
+  renewalDelay,
+  consumeRenewal,
   prepareGoogle,
   expiredMessage,
   clearGoogle,
@@ -65,9 +74,12 @@ export function Finance({
   const [data, show] = useState<Dashboard | null>(null);
   const [sdk, setSdk] = useState<"loading" | "ready" | "failed">("loading");
   const [attempt, retry] = useState(0);
+  const renewal = useRef<AbortController | null>(null);
+  const tried = useRef(false);
   const active = useRef<AbortController | null>(null);
   const [notice, tell] = useState("");
   function cancel() {
+    renewal.current?.abort();
     active.current?.abort();
     active.current = null;
   }
@@ -86,7 +98,7 @@ export function Finance({
       alive = false;
     };
   }, [attempt]);
-  async function connectGoogle(checkOnly = false) {
+  async function connectGoogle(checkOnly = false, automatic = false) {
     if (sdk === "failed") {
       setSdk("loading");
       retry((x) => x + 1);
@@ -98,7 +110,7 @@ export function Finance({
     tell("");
     set("Google 授權中…");
     try {
-      await authorizeGoogle(task.signal, () => lock(expiredMessage));
+      await authorizeGoogle(task.signal, () => lock(expiredMessage), automatic);
       if (task.signal.aborted) return;
       if (checkOnly) {
         set("檢查 Google 連線中…");
@@ -109,7 +121,10 @@ export function Finance({
       startSession();
       await load(month);
     } catch (error) {
-      if (!task.signal.aborted) lock(message(error));
+      if (!task.signal.aborted) {
+        if (automatic) rememberResume(false);
+        lock(automatic ? expiredMessage : message(error));
+      }
     }
   }
   useEffect(() => {
@@ -134,7 +149,67 @@ export function Finance({
     setEdit(undefined);
     wantSearch(false);
   }, [tab]);
+  useEffect(() => {
+    if (!configured || sdk !== "ready" || tried.current) return;
+    function resume() {
+      if (document.hidden || tried.current) return;
+      tried.current = true;
+      if (!isUnlocked() && !active.current && resumeEnabled())
+        void connectGoogle(false, true);
+    }
+    resume();
+    document.addEventListener("visibilitychange", resume);
+    return () => document.removeEventListener("visibilitychange", resume);
+  }, [sdk]);
+  useEffect(() => {
+    if (!data || sdk !== "ready") return;
+    let timer: number | undefined;
+    function schedule() {
+      window.clearTimeout(timer);
+      if (document.hidden || !isUnlocked()) return;
+      const delay = renewalDelay();
+      if (!Number.isFinite(delay)) return;
+      if (delay > 0) {
+        timer = window.setTimeout(schedule, delay);
+        return;
+      }
+      consumeRenewal();
+      const task = new AbortController();
+      renewal.current = task;
+      // Never replay writes. Validate the new grant with a read before swapping tokens.
+      void authorizeGoogle(
+        task.signal,
+        () => lock(expiredMessage),
+        true,
+        async (candidate) => {
+          await fetchDashboard(month, task.signal, candidate);
+        },
+      ).then(
+        () => {
+          if (!task.signal.aborted) schedule();
+        },
+        (error) => {
+          if (task.signal.aborted) return;
+          if (
+            error instanceof Error &&
+            ["unauthorized", "permission", "scope"].includes(error.message)
+          ) {
+            lock(message(error), true);
+          } else if (isUnlocked())
+            tell("無法自動續連，Google 授權到期後請重新授權。");
+        },
+      );
+    }
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+      renewal.current?.abort();
+    };
+  }, [data, month, sdk]);
   function display(reply: Dashboard) {
+    rememberResume(true);
     show(reply);
     set(
       reply.months[0].days !== null ||
@@ -502,8 +577,8 @@ export function Finance({
         </section>
       )}
       <p className="finSafety">
-        {sandbox ? "模擬資料" : journalMode ? "與秘書長共用帳本" : "唯讀"} · 30
-        分鐘後自動鎖定
+        {sandbox ? "模擬資料" : journalMode ? "與秘書長共用帳本" : "唯讀"} ·
+        使用後可手動鎖定
       </p>
       {connected && (
         <button className="mx-auto" onClick={() => lock("尚未連線", true)}>
