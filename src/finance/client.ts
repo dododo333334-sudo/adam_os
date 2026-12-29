@@ -396,12 +396,12 @@ export type Mutation =
         data: z.infer<typeof goal> | Fixed;
       };
     };
-export function fetchDashboard(
+export async function fetchDashboard(
   value: string,
   signal: AbortSignal,
   candidate?: string,
 ) {
-  return post(
+  const result = await post(
     { action: "dashboard", month: month.parse(value) },
     dashboard.refine(
       (d) =>
@@ -414,6 +414,23 @@ export function fetchDashboard(
     signal,
     candidate,
   );
+  // Older journal v2 deployments return null for ordinary non-empty
+  // notes. Only resolve those when the original note is available.
+  if (journalMode) {
+    for (const row of result.transactions ?? []) {
+      if (
+        row.impact !== null ||
+        row.budgetDelta !== undefined ||
+        row.kind === "內部移轉"
+      )
+        continue;
+      const note = row.editor?.note.normalize("NFKC").replace(/\s+/g, "");
+      if (note && !note.includes("預算")) {
+        row.impact = row.kind === "支出" ? row.amount : 0;
+      }
+    }
+  }
+  return result;
 }
 export function commit(value: string, m: Mutation, signal: AbortSignal) {
   if (typeof m.rule.expected === "string")

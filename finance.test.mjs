@@ -511,12 +511,21 @@ for (const [note, impact, delta] of [
   ["總預算加250萬", null],
   ["總預算減", null],
   ["計入預算？", null],
-  ["其他備註", null],
+  ["其他備註", 86],
+  ["咖啡店，發票 AB-00001234", 86],
+  ["訂單備註：外帶？", 86],
+  ["已刷卡；不 計 入 預 算。", 0],
+  ["發票 AB12345678，計入預算、不入預算", null],
+  ["預算影響：待查", null],
+  ["預 算 待確認", null],
   ["", 86],
 ]) {
   const parsed = api.noteImpact_(note, "支出", 86);
   assert.equal(parsed.impact, impact, note);
   assert.equal(parsed.budgetDelta, delta, note);
+}
+for (const kind of ["收入", "內部移轉"]) {
+  assert.equal(api.noteImpact_("發票 AB12345678", kind, 86).impact, 0);
 }
 const extra = (item, note, type = "支出") => [
   new Date("2032-01-05T04:00Z"),
@@ -556,7 +565,27 @@ console.log(
   "Legacy notes, allowance, duplicate marker, exclusions and pending items OK",
 );
 
-// Unknown notes must never hide known usage in their category or the total.
+// Ordinary notes follow cash flow. Ambiguous budget instructions remain pending.
+const ordinary = [
+  extra("早餐", "晨光早餐店"),
+  extra("午餐", "發票 AB-12345678"),
+  extra("入帳", "薪資轉入", "收入"),
+  extra("代墊", "公司，不入預算"),
+  extra("信用卡繳款", "本月自扣"),
+  extra("貸款本金", "自動扣款"),
+  extra("轉帳", "移至錢包"),
+];
+ledger.values.push(...ordinary);
+const regular = metrics(dashboard(), "2032-01-20");
+ledger.values.splice(-ordinary.length);
+assert.equal(regular.total.used, stats.total.used + 172);
+assert.equal(regular.total.pending.length, 0);
+assert.equal(regular.total.left, stats.total.left - 172);
+assert.equal(regular.total.amount, stats.total.amount);
+assert.equal(
+  regular.categories.find((c) => c.name === "餐飲").t.used,
+  2150 + 172,
+);
 const mixedRows = [
   extra("便當", "計入預算"),
   extra("餐敘", "不列入預算"),
@@ -567,7 +596,7 @@ const mixedRows = [
   extra("信用卡繳款", "計入預算"),
   extra("轉帳", "計入預算"),
   extra("貸款本金", "計入預算"),
-  extra("午餐", "計入預算"),
+  extra("午餐", "發票 AB-00001234"),
 ];
 ledger.values.push(...mixedRows);
 const mixed = metrics(dashboard(), "2032-01-20");

@@ -200,6 +200,10 @@ export async function testJournal({ api, properties, run, ctx }) {
   const invoice = { ...data, item: "代購", note: "AB-00001234", amount: 633 };
   check("saveEntry", change(invoice));
   assert.equal(
+    query().transactions.find((t) => t.item === invoice.item).impact,
+    invoice.amount,
+  );
+  assert.equal(
     call(
       "saveEntry",
       change({
@@ -337,10 +341,39 @@ async function browserCheck(execute) {
               },
             });
         }
+        const reply = JSON.parse(execute(body.parameters[0]));
+        if (
+          payload.action === "dashboard" &&
+          payload.month === "2032-02" &&
+          reply.data
+        ) {
+          // Simulate legacy journal responses with and without editable notes.
+          const t = reply.data.transactions.find((r) => r.item === "代購");
+          assert.equal(t.impact, 633);
+          if (width === 390) {
+            t.impact = null;
+            reply.data.transactions.push(
+              { ...t, category: "核對測試", item: "一般發票" },
+              {
+                ...t,
+                category: "核對測試",
+                item: "矛盾指示",
+                editor: { ...t.editor, note: "不計入預算，計入預算" },
+              },
+              {
+                ...t,
+                category: "核對測試",
+                item: "無備註權限",
+                editor: undefined,
+              },
+              { ...t, category: "核對測試", item: "明確排除", impact: 0 },
+            );
+          }
+        }
         return route.fulfill({
           json: {
             done: true,
-            response: { result: execute(body.parameters[0]) },
+            response: { result: JSON.stringify(reply) },
           },
           headers: { "Access-Control-Allow-Origin": "http://localhost:3004" },
         });
@@ -387,6 +420,14 @@ async function browserCheck(execute) {
         ),
       );
       assert.deepEqual(reads, ["2032-02"]);
+      if (width === 390) {
+        const nav = p.getByRole("navigation");
+        await nav.getByText("預算", { exact: true }).click();
+        const block = p.locator(".fBlock").filter({ hasText: "核對測試" });
+        await block.getByText("已用 NT$ 633", { exact: true }).waitFor();
+        await block.getByText("2 筆待確認", { exact: true }).waitFor();
+        await nav.getByText("總覽", { exact: true }).click();
+      }
       await click("上個月");
       await see("該月無資料");
       await click("出勤");
