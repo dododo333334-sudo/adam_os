@@ -1,6 +1,6 @@
 # Adam OS 共用帳本可編輯版
 
-以下測試流程只用虛構資料。正式部署請見文末，請勿覆蓋現有唯讀專案或調整秘書長排程。
+以下測試流程只用虛構資料。正式部署請見文末，請勿覆蓋現有唯讀部署或調整秘書長排程。
 
 ## 第一次設定
 
@@ -39,7 +39,7 @@ LIVE_EDIT 代表可編輯執行檔，不會自動辨別帳本真偽，請再次�
 - 每次查詢與更新都要驗證本人身分、金鑰、部署模式及動作。由 Apps Script 取得鎖，依完整內容檢查舊版本。只追加明細 A:G 或出勤 A:B，修改前重讀，不改公式、帳戶、月統計或 H:I。含家庭欄的列禁止刪除。舊表的完全相同列、無法配對的舊轉帳和公式列不開放編輯。
 - 新交易及首次更正的舊交易在日期格原附註後加入 AdamOS 識別資訊。成對交易共用一組 ID，兩列以單一 batchUpdate 異動。刪除只清除 A:G，保留列與識別資訊。回收筒依當月及刪除紀錄還原，若日期格被覆寫或識別資訊消失須人工核對。不要自行清除識別資訊。
 - 操作紀錄為事前寫入的變更意圖，包含異動前後內容。它與原帳本跨檔，無原子交易保證，不能只看這張表判斷成功。以帳本回讀及請求識別核對是否生效。不要手動改動操作紀錄。與秘書長沒有共用鎖，最後重讀至送出間仍可能有同時更正或重複追加。請避開同時更正同一筆。疑似重複檢查不會自動合併或刪除紀錄。
-- 如需停用，可封存獨立編輯部署並撤銷相關 Google 授權。停用不會復原已寫入的交易。原唯讀部署使用不同專案與設定，請勿刪除。
+- 如需停用，可封存獨立編輯部署並撤銷相關 Google 授權。停用不會復原已寫入的交易。保留原唯讀部署。同一專案內的版本共用指令碼屬性，退回步驟見下方。
 
 ## 重建 Windows 測試包
 
@@ -53,10 +53,13 @@ python3 finance-script/preview/package.py finance-executable/preview finance-exe
 
 ## 正式發布及退回唯讀
 
-1. 建立全新且只限帳本擁有者使用的 Apps Script 專案，綁定相同的財務 GCP 專案。上傳 `node finance-script/execution/build.mjs --edit` 產生的兩個檔案。先前的唯讀與隔離測試部署皆保留。
-2. 從正式唯讀專案複製 FINANCE_USER、FINANCE_KEY_SHA256、FINANCE_SHEET_ID 三項至新專案的指令碼屬性，核對正式帳本。其餘三項依上表設定。請勿複製測試設定表 ID。新增「API 執行檔」部署，僅限本人。Google 授權包括帳號可存取之所有試算表的讀寫權限。
-3. 只將新的公開部署 ID 設定在 Pages 工作流程的 VITE_FINANCE_EDIT_DEPLOYMENT_ID，與唯讀 ID 分開，限制為原儲存庫的 main。勿填入密鑰、信箱或試算表 ID。以兩個部署 ID 建置後，可用本機 3004 的測試流程搭配 FINANCE_EDIT_EXPECTED_ID 指定預期目標，所有測試請求均由 Playwright 攔截。發布時自動核對程式內容與部署模式。
-4. 首次登入只核對「共用帳本 · 可編輯」、月份、原有明細及餘額。避免為測試新增正式交易，第一筆實際交易送出後核對一次。必要時將 VITE_FINANCE_EDIT_DEPLOYMENT_ID 清空並重建，確認「正式帳本 · 唯讀」。緊急停用時請一併封存可編輯 API 部署，避免舊分頁或 PWA 快取繼續存取。切回唯讀不會撤銷已寫入的資料。
+1. 沿用原本成功連線的獨立財務 Apps Script 專案，保留原唯讀部署。勿操作帳本綁定的指令碼或隔離測試專案。備份編輯器中的兩個檔案後，用 `node finance-script/execution/build.mjs --edit` 產生的 Finance.gs 和 appsscript.json 完整取代並儲存。
+2. 在同一專案新增「API 執行檔」部署，存取權限僅限本人。Google 授權包括帳號可存取的所有試算表讀寫權限。保留 `FINANCE_ENVIRONMENT=LIVE_READONLY`、`FINANCE_ACTIONS=dashboard`、本人帳號、原帳本 ID 和金鑰摘要。
+3. Pages 工作流程只替換 `VITE_FINANCE_EDIT_DEPLOYMENT_ID`，保留不同的唯讀部署 ID。只在原儲存庫 main 注入公開部署 ID。可在本機 3004 測試流程用 `FINANCE_EDIT_EXPECTED_ID` 核對目標，請求由 Playwright 攔截。
+4. 網站更新後先按「檢查 Google 連線」。取得 P0 且核對版本後，依上表設定 `FINANCE_SETTINGS_ACTIONS`，最後才把 `FINANCE_ENVIRONMENT` 改為 `LIVE_EDIT`。這會同步停用同一專案內舊唯讀部署的帳本查詢。請勿複製測試設定表 ID。
+5. 按「連線」，確認「共用帳本 · 可編輯」、月份、既有明細與餘額。避免為了測試新增正式交易，第一筆實際交易送出後核對一次。
+
+退回唯讀時，先將共用指令碼屬性 `FINANCE_ENVIRONMENT` 改回 `LIVE_READONLY`，再清空 Pages 的 `VITE_FINANCE_EDIT_DEPLOYMENT_ID` 並重建，確認「正式帳本 · 唯讀」。緊急停用時一併封存可編輯部署。切換不會撤銷已寫入的資料。
 
 ## 連線失敗時
 
@@ -64,7 +67,7 @@ python3 finance-script/preview/package.py finance-executable/preview finance-exe
 
 | 結果 | 如何處理 |
 | --- | --- |
-| P0 | 帳號與編輯服務已回應。按「連線」完成正常驗證，另行確認帳本讀取。 |
+| P0 | 帳號與編輯服務已回應。依前節確認已切換至 LIVE_EDIT 後再按「連線」。 |
 | P1 | 核對 Google 帳號與編輯專案的 FINANCE_USER。 |
 | G5、G7、G8 | 核對「部署 → 管理部署作業」中 API 執行檔的版本。應包含完整 Finance.gs 的 financeRead 函式及相符的 appsscript.json。只儲存程式不會更新固定版本的部署。 |
 | G6、無查詢權限 | 核對編輯專案、Google Cloud 專案、試算表與電子郵件權限。不要開放匿名存取。 |
