@@ -259,7 +259,10 @@ async function browserCheck(execute, key) {
       await mockGoogle(p);
       await p.route("https://script.googleapis.com/**", (route) => {
         const req = route.request();
-        assert.equal(req.url(), runURL(readId));
+        assert.equal(
+          req.url(),
+          runURL(process.env.FINANCE_EDIT_EXPECTED_ID || readId),
+        );
         assert.equal(req.headers().authorization, "Bearer " + token);
         const body = req.postDataJSON();
         command(body);
@@ -313,9 +316,10 @@ async function browserCheck(execute, key) {
         await click("還原");
         await see("已儲存並更新帳本");
         await click("出勤");
-        await click("出勤").catch(() =>
-          p.getByRole("dialog").getByText("出勤", { exact: true }).click(),
-        );
+        await p
+          .getByRole("dialog")
+          .getByRole("button", { name: "出勤", exact: true })
+          .click();
         await see("已儲存並更新帳本");
         await p
           .getByRole("navigation")

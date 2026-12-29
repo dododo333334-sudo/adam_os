@@ -1,6 +1,6 @@
 # Adam OS 共用帳本可編輯版
 
-這一版供隔離測試。原站繼續連接唯讀 API，GitHub Pages 不注入編輯部署 ID。請勿修改現有專案、正式帳本或秘書長排程。
+以下測試流程只用虛構資料。正式部署請見文末，請勿覆蓋現有唯讀專案或調整秘書長排程。
 
 ## 第一次設定
 
@@ -50,3 +50,10 @@ node finance-script/execution/build.mjs --edit
 VITE_FINANCE_EDIT_DEPLOYMENT_ID=LOCAL_EDIT_DEPLOYMENT_PLACEHOLDER npx vite build --outDir finance-executable/preview
 python3 finance-script/preview/package.py finance-executable/preview finance-executable/AdamOS-Finance-Edit-Test.zip
 ```
+
+## 正式發布及退回唯讀
+
+1. 建立全新且只限帳本擁有者使用的 Apps Script 專案，綁定相同的財務 GCP 專案。上傳 `node finance-script/execution/build.mjs --edit` 產生的兩個檔案。先前的唯讀與隔離測試部署皆保留。
+2. 從正式唯讀專案複製 FINANCE_USER、FINANCE_KEY_SHA256、FINANCE_SHEET_ID 三項至新專案的指令碼屬性，核對正式帳本。其餘三項依上表設定。請勿複製測試設定表 ID。新增「API 執行檔」部署，僅限本人。Google 授權包括帳號可存取之所有試算表的讀寫權限。
+3. 只將新的公開部署 ID 設定在 Pages 工作流程的 VITE_FINANCE_EDIT_DEPLOYMENT_ID，與唯讀 ID 分開，限制為原儲存庫的 main。勿填入密鑰、信箱或試算表 ID。以兩個部署 ID 建置後，可用本機 3004 的測試流程搭配 FINANCE_EDIT_EXPECTED_ID 指定預期目標，所有測試請求均由 Playwright 攔截。發布時自動核對程式內容與部署模式。
+4. 首次登入只核對「共用帳本 · 可編輯」、月份、原有明細及餘額。避免為測試新增正式交易，第一筆實際交易送出後核對一次。必要時將 VITE_FINANCE_EDIT_DEPLOYMENT_ID 清空並重建，確認「正式帳本 · 唯讀」。緊急停用時請一併封存可編輯 API 部署，避免舊分頁或 PWA 快取繼續存取。切回唯讀不會撤銷已寫入的資料。
