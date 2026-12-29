@@ -82,7 +82,14 @@ try {
     }
     res.setHeader("Content-Type", "application/json");
     res.statusCode =
-      { expired: 401, denied: 403, missing: 404 }[scenario] || 200;
+      {
+        expired: 401,
+        denied: 403,
+        missing: 404,
+        limited: 429,
+        outage: 503,
+        bad: 400,
+      }[scenario] || 200;
     const normal = operation({
       version: 1,
       timeZone: "Asia/Taipei",
@@ -92,6 +99,42 @@ try {
     res.end(
       JSON.stringify(
         {
+          noEntry: {
+            done: true,
+            error: {
+              code: 3,
+              details: [
+                { errorMessage: "Script function not found: financeRead" },
+              ],
+            },
+          },
+          noGrant: {
+            done: true,
+            error: {
+              code: 7,
+              details: [
+                {
+                  errorMessage:
+                    "Authorization is required to perform that action.",
+                },
+              ],
+            },
+          },
+          syntax: {
+            done: true,
+            error: {
+              code: 3,
+              details: [
+                {
+                  errorType: "SyntaxError",
+                  errorMessage: "private error details",
+                },
+              ],
+            },
+          },
+          backend: operation({ error: "unavailable" }),
+          unknownError: operation({ error: "private error details" }),
+          broken: { done: true, response: { result: "<html>private</html>" } },
           rpcDenied: { done: true, error: { code: 7 } },
           rpcExpired: { done: true, error: { code: 16 } },
           invalid: {
@@ -148,17 +191,26 @@ try {
   );
   for (const [name, expected] of Object.entries({
     ok: "ok",
-    noCors: "unavailable",
-    blockedHeader: "unavailable",
-    blockedReply: "unavailable",
-    redirect: "unavailable",
-    login: "unavailable",
+    noCors: "network",
+    blockedHeader: "network",
+    blockedReply: "network",
+    redirect: "network",
+    login: "response",
     expired: "expired",
     denied: "permission",
     missing: "deployment",
     rpcDenied: "permission",
     rpcExpired: "expired",
-    invalid: "unavailable",
+    invalid: "execution",
+    noEntry: "entry",
+    noGrant: "scriptAuth",
+    syntax: "scriptSyntax",
+    backend: "backend",
+    unknownError: "backend",
+    broken: "response",
+    bad: "request",
+    limited: "quota",
+    outage: "service",
     demo: "deployment",
     incomplete: "deployment",
     wrongKey: "unauthorized",
