@@ -42,7 +42,9 @@ Pages 僅在建置步驟接收 VITE_FITNESS_ENDPOINT 公開網址。前端只向
 
 外層請求物件的 `function` 固定為 `financeRead`，`devMode` 固定為 false。`parameters` 只含一個 JSON 字串，內層只接受 `action`、`month`、`key`，分別為查詢名稱、YYYY-MM 與單一財務金鑰。文件、範圍與身分不由前端決定。不得記錄 Authorization、請求本文或回應。
 
-成功時要求 `done === true`，解析 `response.result` 的 JSON 字串，檢查 `source === "adam-sheets-v1"` 及 data 的版本、月份與結構。month 為 v1 出勤預算，dashboard 為 v2 總覽、交易、預算原值與 portfolio。固定展示回應不接受。服務錯誤只回傳 source 及 error 代碼。HTTP 401、403 與操作層錯誤另行處理。一般建置與執行檔均不允許寫入。前期寫入契約保留在隔離測試。
+成功時要求 `done === true`，解析 `response.result` 的 JSON 字串，檢查來源與建置環境一致（隔離版 `adam-sheets-v1`，正式唯讀版 `adam-ledger-readonly-v1`）及 data 的版本、月份與結構。month 為 v1 出勤預算，dashboard 為 v2 總覽、交易、預算原值與 portfolio。固定展示回應不接受。服務錯誤只回傳 source 及 error 代碼。HTTP 401、403 與操作層錯誤另行處理。一般建置與執行檔均不允許寫入。前期寫入契約保留在隔離測試。
+
+正式唯讀版僅允許 dashboard。資料來自明細、帳戶及出勤，未設定的來源維持 null，日曆日與區間處理見[正式帳本唯讀設定](finance-script/LIVE.md)。
 
 詳見[驗收步驟](finance-script/GOOGLE-ACCEPTANCE.md)、[回應與歷史契約](finance-script/README.md)、[裝置及權限](finance-script/SECURITY.md)。
 

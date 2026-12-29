@@ -944,7 +944,7 @@ let editorSheets;
   );
 }
 
-async function checkReadOnly(execute, change) {
+async function checkReadOnly(execute, change, live = false) {
   const browser = await chromium.launch({
     executablePath: process.env.CHROME || "/usr/bin/chromium",
   });
@@ -990,7 +990,7 @@ async function checkReadOnly(execute, change) {
     ]) {
       await p.getByRole("navigation").getByText(name, { exact: true }).click();
       await see(expected);
-      await see("Google 試算表 · 唯讀驗收");
+      await see(live ? "正式帳本 · 唯讀" : "Google 試算表 · 唯讀驗收");
       if (name === "預算")
         assert.equal(await p.locator(".fBig").innerText(), "資料不足");
       if (name === "帳戶")
@@ -1012,7 +1012,9 @@ async function checkReadOnly(execute, change) {
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
-      await p.screenshot({ path: "shots/readonly-" + name + ".png" });
+      await p.screenshot({
+        path: (live ? "shots/ledger-" : "shots/readonly-") + name + ".png",
+      });
     }
     assert.deepEqual(calls, ["2032-02"]);
     await click("分析");
@@ -1072,6 +1074,7 @@ async function checkReadOnly(execute, change) {
       ]),
     );
   let tables = serialize(sheets);
+  let liveMode = false;
   const ctx = vm.createContext({
     Date,
     Utilities: api.Utilities,
@@ -1096,9 +1099,14 @@ async function checkReadOnly(execute, change) {
             assert.equal(id, "sandbox");
             assert.equal(args.valueRenderOption, "UNFORMATTED_VALUE");
             assert.equal(args.dateTimeRenderOption, "SERIAL_NUMBER");
+            if (liveMode)
+              assert.deepEqual(
+                [...args.ranges],
+                ["'明細'!A:I", "'帳戶'!A:G", "'出勤'!A:B"],
+              );
             return {
               valueRanges: args.ranges.map((name) => ({
-                values: tables.get(name.slice(1, -1)),
+                values: tables.get(name.split("!")[0].slice(1, -1)),
               })),
             };
           },
@@ -1178,6 +1186,57 @@ async function checkReadOnly(execute, change) {
   properties.FINANCE_ACTIONS = "month,dashboard";
   timezone = "UTC";
   assert.equal(run(query).error, "timezone");
+  liveMode = true;
+  tables = serialize(editorSheets);
+  timezone = "Etc/GMT";
+  const before = reads;
+  vm.runInContext(await buildReader(true), ctx);
+  assert.equal(run(february).error, "permission");
+  properties.FINANCE_ENVIRONMENT = "LIVE_READONLY";
+  assert.equal(run(february).error, "permission");
+  properties.FINANCE_ACTIONS = "dashboard";
+  for (const action of [
+    "month",
+    "saveBudget",
+    "saveAccount",
+    "captureMonthEnd",
+  ])
+    assert.equal(run({ ...february, action }).error, "permission");
+  assert.equal(run({ ...february, key: key() }).error, "unauthorized");
+  user = "other@example.invalid";
+  assert.equal(run(february).error, "unauthorized");
+  user = executor;
+  assert.equal(reads, before);
+  const attendance = tables.get("出勤");
+  attendance.splice(1, attendance.length, ["2032-02-29", "有"]);
+  const details = tables.get("明細");
+  details[1][0] = "2032-02-01";
+  const ledger = run(february);
+  assert.equal(ledger.source, "adam-ledger-readonly-v1");
+  assert.equal(ledger.data.transactions[0].day, "2032-02-01");
+  assert.equal(ledger.data.months[0].days, 1);
+  assert.deepEqual(ledger.data.months[0].limits, []);
+  assert.equal(ledger.data.assets, null);
+  assert.equal(ledger.data.accounts[0].balance, 926);
+  if (process.env.FINANCE_LEDGER_BROWSER === "1")
+    await checkReadOnly(ctx.financeRead, updateFixture, true);
+  attendance.push(["2032-02-02~2032-02-08", "有（2天，日期未記）"]);
+  assert.equal(run(february).data.months[0].days, 3);
+  attendance.push([Date.UTC(2032, 1, 3) / 86400000 + 25569, true]);
+  assert.equal(run(february).data.months[0].days, null);
+  attendance.pop();
+  attendance[2][0] = "2032-01-29~2032-02-03";
+  assert.equal(run(february).data.months[0].days, null);
+  attendance.pop();
+  attendance[1][0] = "2032-02-30";
+  assert.equal(run(february).data.months[0].days, null);
+  details[1][0] = "2032-13-01";
+  assert.equal(run(february).data.transactions, null);
+  timezone = "America/New_York";
+  assert.equal(run(february).error, "timezone");
+  console.log(
+    "Live read-only build: identity, key, scopes, ranges, calendar dates and ambiguous attendance OK",
+  );
   console.log("2032-02 sandbox 1/74/926 and dynamic changes 81/919 OK");
   console.log(
     "Generated executable: one entry point, read-only scopes, Sheets serial dates, identity, permissions and v1/v2 parity OK",

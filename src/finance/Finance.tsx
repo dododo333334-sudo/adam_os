@@ -19,6 +19,7 @@ import {
 import { Button, Sheet } from "../ui";
 import {
   configured,
+  liveLedger,
   sandbox,
   fetchDashboard,
   commit,
@@ -412,7 +413,9 @@ export function Finance({
       </div>
       {!dialog && notice && <p role="alert">{notice}</p>}
       {data && !sandbox && (
-        <p className="financeReadonly">Google 試算表 · 唯讀驗收</p>
+        <p className="financeReadonly">
+          {liveLedger ? "正式帳本 · 唯讀" : "Google 試算表 · 唯讀驗收"}
+        </p>
       )}
       {props ? (
         <>
@@ -487,7 +490,9 @@ export function Finance({
                   ? "準備 Google 授權服務…"
                   : busy
                     ? "請稍候，完成驗證後會自動更新。"
-                    : "使用隔離測試帳號授權，再以財務金鑰或裝置解鎖。授權範圍包含電子郵件地址及該帳號可檢視的所有試算表。"}
+                    : liveLedger
+                      ? "使用本人 Google 帳號授權，再輸入財務金鑰。Google 會授予電子郵件地址及所有試算表的唯讀權限。財務中心只讀取指定帳本。"
+                      : "使用隔離測試帳號授權，再以財務金鑰或裝置解鎖。授權範圍包含電子郵件地址及該帳號可檢視的所有試算表。"}
           </p>
           {configured && !busy && (
             <Button
@@ -560,7 +565,9 @@ export function Finance({
               />
             </label>
             <p>
-              已取得 Google 授權。請使用隔離環境的財務金鑰，切勿輸入正式金鑰。
+              {liveLedger
+                ? "已取得 Google 授權。請輸入財務金鑰以唯讀方式開啟帳本。"
+                : "已取得 Google 授權。請使用隔離環境的財務金鑰，切勿輸入正式金鑰。"}
             </p>
             {canEnroll && !saved && (
               <p>成功連線後可選「記住此裝置」，下次使用裝置驗證解鎖。</p>

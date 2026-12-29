@@ -6,7 +6,7 @@ import { format } from "prettier";
 import { fileURLToPath } from "node:url";
 
 const here = (path) => new URL(path, import.meta.url);
-export async function buildReader() {
+export async function buildReader(live = false) {
   const names = new Set([
     "zone",
     "budgetColumns",
@@ -58,9 +58,12 @@ export async function buildReader() {
     }
   }
   if (names.size) throw Error("Missing read dependencies: " + [...names]);
+  if (live) declarations.push(readFileSync(here("Ledger.gs"), "utf8"));
   const template = readFileSync(here("Entry.gs"), "utf8");
   const result = await format(
-    template.replace("// SHARED_READERS", () => declarations.join("\n")),
+    template
+      .replace("/* LIVE */ false", String(live))
+      .replace("// SHARED_READERS", () => declarations.join("\n")),
     { parser: "babel" },
   );
   const tree = ts.createSourceFile(
@@ -82,12 +85,13 @@ export async function buildReader() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const output = here("../../finance-executable/");
-  const code = await buildReader();
+  const live = process.argv.includes("--live");
+  const output = here(
+    live ? "../../finance-executable/live/" : "../../finance-executable/",
+  );
+  const code = await buildReader(live);
   mkdirSync(output, { recursive: true });
   writeFileSync(new URL("Finance.gs", output), code);
   copyFileSync(here("appsscript.json"), new URL("appsscript.json", output));
-  console.log(
-    "Read-only Apps Script files: finance-executable/{Finance.gs,appsscript.json}",
-  );
+  console.log("Read-only Apps Script files:", fileURLToPath(output));
 }

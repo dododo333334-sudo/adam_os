@@ -2,10 +2,14 @@ import { inbox } from "./review";
 import { portfolio, type Update } from "./portfolio";
 import { z } from "zod";
 import { authorization, expiredMessage } from "./oauth";
-const deployment = import.meta.env.VITE_FINANCE_DEPLOYMENT_ID;
+const ledgerDeployment = import.meta.env.VITE_FINANCE_LIVE_DEPLOYMENT_ID;
+export const liveLedger = Boolean(ledgerDeployment);
+const deployment =
+  ledgerDeployment || import.meta.env.VITE_FINANCE_DEPLOYMENT_ID;
 export const endpoint =
   "https://script.googleapis.com/v1/scripts/" + deployment + ":run";
 export const sandbox =
+  !liveLedger &&
   import.meta.env.MODE === "finance-mock" &&
   deployment === "financeMock" &&
   (typeof window === "undefined" ||
@@ -33,7 +37,7 @@ const errors = {
   scope: "Google 授權範圍不符，請確認僅授予試算表唯讀與電子郵件權限。",
   permission: "沒有查詢權限，請核對 Google 帳號與財務服務設定。",
   deployment: "財務服務版本不符，請確認唯讀部署。",
-  timezone: "請將隔離試算表時區設為台北。",
+  timezone: "試算表時區不相容，請核對唯讀服務版本。",
   invalid: "內容不符規則，請核對欄位。",
   busy: "其他操作進行中，請稍後重試。",
   unauthorized: "身分或金鑰驗證失敗，請重新連線。",
@@ -55,6 +59,7 @@ async function post<T>(
   signal: AbortSignal,
 ) {
   if (!configured) throw Error("unavailable");
+  if (liveLedger && body.action !== "dashboard") throw Error("permission");
   if (!sandbox && !["month", "dashboard"].includes(body.action))
     throw Error("permission");
   const auth = authorization();
@@ -97,7 +102,11 @@ async function post<T>(
     )
       throw Error("deployment");
     const raw = JSON.parse(operation.response.result);
-    if (raw?.source !== "adam-sheets-v1") throw Error("deployment");
+    if (
+      raw?.source !==
+      (liveLedger ? "adam-ledger-readonly-v1" : "adam-sheets-v1")
+    )
+      throw Error("deployment");
     if (authorization() !== auth) throw Error("expired");
     if (typeof raw?.error === "string" && Object.hasOwn(errors, raw.error))
       throw Error(raw.error);
