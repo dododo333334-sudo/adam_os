@@ -133,10 +133,6 @@ export async function testJournal({ api, properties, run, ctx, credential }) {
     assert.equal(r.data.version, 3);
   };
   delete properties.FINANCE_SETTINGS_ID;
-  assert.equal(call("saveEntry", change(data)).error, "permission");
-  properties.FINANCE_ENVIRONMENT = "LIVE_EDIT";
-  properties.FINANCE_SETTINGS_ACTIONS +=
-    ",saveEntry,deleteEntry,restoreEntry,saveDay";
   // A connection check must never reach the lock or the Sheets service.
   const lock = ctx.LockService,
     sheets = ctx.Sheets;
@@ -151,6 +147,17 @@ export async function testJournal({ api, properties, run, ctx, credential }) {
         },
       },
     );
+    // Two versioned deployments can share one project's script properties.
+    // P0 verifies the editor's identity while ledger access is still disabled.
+    assert.equal(properties.FINANCE_ENVIRONMENT, "LIVE_READONLY");
+    const grants = properties.FINANCE_SETTINGS_ACTIONS;
+    delete properties.FINANCE_SETTINGS_ACTIONS;
+    assert.deepEqual(run({}), { source: "adam-journal-v1", error: "invalid" });
+    assert.equal(call("dashboard").error, "permission");
+    properties.FINANCE_SETTINGS_ACTIONS =
+      grants + ",saveEntry,deleteEntry,restoreEntry,saveDay";
+    assert.equal(call("saveEntry", change(data)).error, "permission");
+    properties.FINANCE_ENVIRONMENT = "LIVE_EDIT";
     assert.deepEqual(run({}), { source: "adam-journal-v1", error: "invalid" });
     assert.equal(accesses, 0);
   } finally {
