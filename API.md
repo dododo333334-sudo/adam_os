@@ -35,3 +35,36 @@ Pages 僅在建置步驟接收 VITE_FITNESS_ENDPOINT 公開網址。前端只向
 只有勾選「記住此裝置」且 fitness 回應驗證通過後，才會以 Web Crypto 產生不可匯出的 AES-GCM 金鑰，使用隨機 12 位元組 IV 加密唯讀金鑰。IndexedDB 的 adam-os.fitness 資料庫將密文、IV 及 CryptoKey 存在 credentials 內，索引和附加驗證資料均使用該次建置的公開端點，避免不同部署沿用。持久化金鑰與密文在相同來源內，同來源程式仍可呼叫解密。無法使用加密或儲存時顯示提示，絕不降級保存明文。入口設定與備份格式不變。
 
 只在進入健身中心時讀取並自動同步，切換健身分頁不重送。網路錯誤可重試。收到 unauthorized 或手動清除時移除該端點的已存金鑰及畫面資料，透過 BroadcastChannel 通知同一瀏覽器的其他健身分頁中斷連線，通知不含任何密鑰或個人資料。瀏覽器不支援 BroadcastChannel 時其他已開啟分頁須自行關閉。
+
+## 財務中心
+
+使用 Google Identity Services OAuth 2.0 Token Model。瀏覽器送出 `POST https://script.googleapis.com/v1/scripts/{deploymentId}:run`，使用 API 執行檔部署 ID，請求標頭為 Authorization Bearer 及 application/json。僅使用記憶體中的權杖，省略 Cookie、禁止轉址、禁止快取。每次重新確認 Google 身分、財務金鑰及操作權限。
+
+外層請求物件的 `function` 固定為 `financeRead`，`devMode` 固定為 false。`parameters` 只含一個 JSON 字串，內層只接受 `action`、`month`、`key`，分別為查詢名稱、YYYY-MM 與單一財務金鑰。文件、範圍與身分不由前端決定。不得記錄 Authorization、請求本文或回應。
+
+成功時要求 `done === true`，解析 `response.result` 的 JSON 字串，檢查來源與建置環境一致（隔離版 `adam-sheets-v1`，正式唯讀版 `adam-ledger-readonly-v1`）及 data 的版本、月份與結構。month 為 v1 出勤預算，dashboard 為 v2 總覽、交易、預算原值與 portfolio。固定展示回應不接受。服務錯誤只回傳 source 及 error 代碼。HTTP 401、403 與操作層錯誤另行處理。一般建置與執行檔均不允許寫入。前期寫入契約保留在隔離測試。
+
+正式唯讀版僅允許 dashboard。資料來自明細、帳戶及出勤，未設定的來源維持 null，日曆日與區間處理見[正式帳本唯讀設定](finance-script/LIVE.md)。
+
+詳見[驗收步驟](finance-script/GOOGLE-ACCEPTANCE.md)、[回應與歷史契約](finance-script/README.md)、[裝置及權限](finance-script/SECURITY.md)。
+
+### 對帳與發票的模擬契約
+
+現有 dashboard v2 可省略下列欄位，無需改動 Apps Script 部署。現階段僅瀏覽器測試提供 inbox。原帳本不增加欄位，郵件、電子發票與比對仍由秘書長負責。
+
+| 欄位 | 用途 |
+| --- | --- |
+| transactions[].id | 來源提供的穩定交易 ID。缺少時不推測關聯 |
+| inbox.payments[] | id 是唯一付款 ID，transactionId 是關聯交易 ID 或 null。另含 day、vendor、account、amount、discount、confirmed、lines |
+| lines[] | name 品名、qty 正整數數量、price 單價、category 分類、item 項目。以整數新台幣計價，缺分類時交由人工核對 |
+| inbox.runs[] | source 來源、at 帶時區時間戳、state 成功／逾時／中斷／失敗。各來源取最新狀態提醒。逾時由來源判定，本機不假設排程頻率 |
+
+同一付款 ID 不可重複。交易 ID 須一對一，支出類型、日期、帳戶與金額皆須相符。來源已確認且商品完整時直接歸類。折扣按商品原價占比分配，剩餘元數按餘數由大到小分配，同餘數依原順序。依分類及項目彙總，合計須等於付款額。帳戶與對帳保留一筆付款，分析以彙總列取代母交易。排除預算的交易維持排除，特殊預算金額未能確定如何分配時標示待確認。模擬補登的預算影響亦待確認。
+
+正式接入前須先協調秘書長提供穩定 ID、執行狀態及重送防重契約，另驗證舊站相容性。現階段不新增遠端寫入動作或觸發條件。
+
+### 顧問計算規則
+
+以台北當日或過去月份最後一日為截止日，週報對照前七天，月報對照上月同期。無比較資料時不推算差額。優先提醒超出總預算，其次找出支出增加最多的分類並提供明細。固定支出、銀行存款和目標取目前狀態，負債及資產變化使用相應月底快照。未串接時保留缺值。
+
+分數僅供試算，暫以四項等權重。各項比例限制於 0 至 1，乘以 25 後四捨五入，再相加。四項分別為儲蓄率除以 20%、2 減預算使用率、淨資產占資產比例、未封存目標的平均達成率。缺少任一必要依據時不給總分。尚未核定正式權重、報告排程或歷史報告來源，不自動變更預算。

@@ -1,0 +1,583 @@
+import { Reconcile, Advisor } from "./ReviewPages";
+import { categorized, type Receipt } from "./review";
+import { Accounts } from "./Accounts";
+import { useEffect, useRef, useState, useMemo } from "react";
+import {
+  ArrowLeft,
+  LockKeyhole,
+  Fingerprint,
+  Trash2,
+  Link2,
+  RefreshCw,
+  Eye,
+  EyeOff,
+  Unplug,
+  Wallet,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
+import { Button, Sheet } from "../ui";
+import {
+  configured,
+  liveLedger,
+  sandbox,
+  fetchDashboard,
+  commit,
+  message,
+  type Dashboard,
+  type Mutation,
+} from "./client";
+import { metrics, monthAt } from "./metrics";
+import { Overview, Analysis, Planning, type Edit, Editor } from "./Views";
+import {
+  deviceStorage,
+  canEnroll,
+  remembered,
+  enroll,
+  unlock,
+  forget,
+} from "./device";
+import { sessionKey, startSession, onLock, lock } from "./session";
+import {
+  authorizeGoogle,
+  prepareGoogle,
+  expiredMessage,
+  clearGoogle,
+} from "./oauth";
+import "./finance.css";
+
+export function Finance({
+  home,
+  tab,
+  go,
+}: {
+  home: () => void;
+  tab: number;
+  go: (i: number) => void;
+}) {
+  const [month, select] = useState(() =>
+    new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" })
+      .format(new Date())
+      .slice(0, 7),
+  );
+  const [drafts, saveDrafts] = useState<Receipt[]>([]);
+  const [searchFirst, wantSearch] = useState(false);
+  const [section, setSection] = useState(0);
+  const [dialog, open] = useState(false),
+    [edit, setEdit] = useState<Edit>(),
+    [hidden, mask] = useState(false);
+  const [status, set] = useState(configured ? "尚未連線" : "尚未設定連線");
+  const [data, show] = useState<Dashboard | null>(null);
+  const [sdk, setSdk] = useState<"loading" | "ready" | "failed">("loading");
+  const [attempt, retry] = useState(0);
+  const active = useRef<AbortController | null>(null);
+  const device = useRef<AbortController | null>(null);
+  const [saved, remember] = useState(false);
+  const [verifying, verify] = useState(false);
+  const [notice, tell] = useState("");
+  function cancel() {
+    active.current?.abort();
+    active.current = null;
+    device.current?.abort();
+    device.current = null;
+  }
+  function checkDevice() {
+    if (!configured || !deviceStorage) return;
+    const task = new AbortController();
+    remembered(task.signal)
+      .then((v) => {
+        if (!task.signal.aborted) remember(v);
+      })
+      .catch(() => {
+        if (!task.signal.aborted)
+          tell("無法確認裝置授權，請檢查瀏覽器儲存權限。");
+      });
+    return () => task.abort();
+  }
+  useEffect(() => {
+    if (!configured) return;
+    let alive = true;
+    prepareGoogle().then(
+      () => {
+        if (alive) setSdk("ready");
+      },
+      () => {
+        if (alive) setSdk("failed");
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [attempt]);
+  async function connectGoogle() {
+    if (sdk === "failed") {
+      setSdk("loading");
+      retry((x) => x + 1);
+      return;
+    }
+    cancel();
+    const task = new AbortController();
+    active.current = task;
+    tell("");
+    set("Google 授權中…");
+    try {
+      await authorizeGoogle(task.signal, () => lock(expiredMessage));
+      if (task.signal.aborted) return;
+      set("等待財務金鑰");
+      open(true);
+    } catch (error) {
+      if (!task.signal.aborted) lock(message(error));
+    }
+  }
+  useEffect(() => {
+    if (!dialog) return;
+    const timer = setTimeout(() => lock("連線逾時，請重新連線。"), 120000);
+    return () => clearTimeout(timer);
+  }, [dialog]);
+  useEffect(() => {
+    const stop = onLock((reason) => {
+      cancel();
+      verify(false);
+      show(null);
+      saveDrafts([]);
+      open(false);
+      setEdit(undefined);
+      tell("");
+      set(configured ? reason : "尚未設定連線");
+      checkDevice();
+    });
+    const cleanup = checkDevice();
+    if (configured && sessionKey()) void load(month, sessionKey());
+    return () => {
+      stop();
+      cleanup?.();
+      cancel();
+      if (!sessionKey()) clearGoogle();
+    };
+  }, []);
+  async function authorize(create: boolean) {
+    const task = new AbortController();
+    device.current = task;
+    verify(true);
+    tell("");
+    try {
+      if (create) {
+        const key = sessionKey();
+        if (!key || !data) return;
+        await enroll(key, task.signal);
+        if (!task.signal.aborted) remember(true);
+      } else {
+        const key = await unlock(task.signal);
+        if (!task.signal.aborted) await load(month, key, undefined, true);
+      }
+    } catch {
+      if (!task.signal.aborted)
+        tell("裝置驗證取消、失敗或不支援，請手動連線。");
+    } finally {
+      if (device.current === task) {
+        device.current = null;
+        verify(false);
+      }
+    }
+  }
+  async function remove() {
+    if (
+      !window.confirm(
+        "確定中斷連線並清除此瀏覽器的財務授權？下次需重新輸入財務金鑰。",
+      )
+    )
+      return;
+    lock("已鎖定", true);
+    try {
+      await forget();
+      lock("已清除裝置授權", true);
+      remember(false);
+    } catch {
+      tell("清除失敗，請重試或清除此網站的瀏覽器資料。");
+    }
+  }
+  useEffect(() => {
+    setEdit(undefined);
+    wantSearch(false);
+    if (dialog) lock("尚未連線");
+  }, [tab]);
+  async function load(
+    value: string,
+    key: string,
+    mutation?: Mutation,
+    fresh = false,
+  ) {
+    if (!fresh && (!sessionKey() || sessionKey() !== key)) return;
+    cancel();
+    verify(false);
+    tell("");
+    show(null);
+    saveDrafts([]);
+    open(false);
+    setEdit(undefined);
+    if (!key || !/^\d{4}-\d\d$/.test(value)) {
+      lock("尚未連線");
+      return;
+    }
+    const request = new AbortController();
+    active.current = request;
+
+    set(mutation ? "儲存中…" : fresh ? "金鑰驗證中…" : "載入中…");
+    try {
+      let warning = "";
+      if (mutation) {
+        try {
+          await commit(value, mutation, key, request.signal);
+        } catch (error) {
+          if (
+            !(error instanceof Error) ||
+            !["invalid", "conflict", "busy"].includes(error.message)
+          )
+            throw error;
+          warning = message(error);
+        }
+      }
+      if (active.current !== request || (!fresh && sessionKey() !== key))
+        return;
+      if (!fresh) set("載入中…");
+      const reply = await fetchDashboard(value, key, request.signal);
+      if (active.current !== request || (!fresh && sessionKey() !== key))
+        return;
+      if (fresh) startSession(key);
+      if (warning) tell(warning);
+      show(reply);
+      set(
+        reply.months[0].days !== null ||
+          reply.transactions?.some((t) => t.day.startsWith(value)) ||
+          reply.assets?.some((t) => t.month === value)
+          ? "已連線"
+          : "該月無資料",
+      );
+    } catch (error) {
+      if (active.current !== request || (!fresh && sessionKey() !== key))
+        return;
+      lock(
+        mutation &&
+          error instanceof Error &&
+          ["unavailable", "timeout"].includes(error.message)
+          ? "無法確認儲存結果，請重新連線核對後再操作。"
+          : message(error),
+        error instanceof Error && error.message === "unauthorized",
+      );
+    }
+  }
+  function change(v: string) {
+    select(v);
+    if (configured) {
+      if (sessionKey()) void load(v, sessionKey());
+      else if (active.current || device.current) lock("尚未連線");
+    }
+  }
+  const busy = status.endsWith("…"),
+    connected = !!data || busy,
+    expired = status === expiredMessage;
+  const payments = useMemo(
+    () =>
+      (data?.inbox?.payments ?? []).map(
+        (x) => drafts.find((v) => v.id === x.id) ?? x,
+      ),
+    [data, drafts],
+  );
+  const book = useMemo(() => {
+    if (!data?.transactions || !sandbox || !drafts.length) return data;
+    const added = drafts.flatMap((x) =>
+      x.transactionId === "local:" + x.id &&
+      !data.transactions?.some((t) => t.id === x.transactionId)
+        ? [
+            {
+              id: x.transactionId,
+              day: x.day,
+              kind: "支出" as const,
+              amount: x.amount,
+              impact: null,
+              account: x.account,
+              category: "待分類",
+              item: x.vendor,
+              time: Date.parse(x.day),
+            },
+          ]
+        : [],
+    );
+    return {
+      ...data,
+      transactions: [...data.transactions, ...added].sort(
+        (a, b) => b.time - a.time,
+      ),
+    };
+  }, [data, drafts]);
+  const stats = useMemo(() => book && metrics(book), [book]);
+  const analysis = useMemo(
+    () =>
+      book && book.transactions && payments.length
+        ? { ...book, transactions: categorized(book.transactions, payments) }
+        : book,
+    [book, payments],
+  );
+  const detailed = useMemo(
+    () => (analysis === book ? stats : analysis && metrics(analysis)),
+    [analysis, book, stats],
+  );
+  const props =
+    book && stats
+      ? {
+          d: book,
+          s: stats,
+          hidden,
+          money: (n: number | null | undefined) =>
+            n == null
+              ? "資料不足"
+              : hidden
+                ? "••••"
+                : "NT$ " + Math.round(n).toLocaleString("zh-TW"),
+          edit: setEdit,
+          go,
+        }
+      : null;
+  return (
+    <div className={"finance" + (sandbox ? "" : " finRead")}>
+      <div className="bar fitTop">
+        <button onClick={home}>
+          <ArrowLeft />
+          首頁
+        </button>
+        <span role="status" className={data ? "finOnline" : undefined}>
+          {status}
+        </span>
+        {connected && (
+          <button onClick={() => lock("已鎖定", true)}>
+            <LockKeyhole />
+            鎖定
+          </button>
+        )}
+        {configured && connected && (
+          <button
+            disabled={!month || busy || verifying}
+            onClick={() => load(month, sessionKey())}
+          >
+            <RefreshCw />
+            更新
+          </button>
+        )}
+      </div>
+      <div className="bar finHeading">
+        <h1>
+          {
+            [
+              "財務中心",
+              "消費分析",
+              "預算管理",
+              "帳戶管理",
+              "對帳中心",
+              "財務顧問",
+            ][tab]
+          }
+        </h1>
+        <button
+          aria-label={hidden ? "顯示金額" : "隱藏金額"}
+          onClick={() => mask(!hidden)}
+        >
+          {hidden ? <EyeOff /> : <Eye />}
+        </button>
+        <div className="finMonth">
+          <button
+            aria-label="上個月"
+            disabled={!month || month === "1000-01"}
+            onClick={() => change(monthAt(month, -1))}
+          >
+            <ChevronLeft />
+          </button>
+          <label>
+            {month ? month.replace("-", " 年 ") + " 月" : "選擇月份"}
+            <input
+              aria-label="月份"
+              type="month"
+              min="1000-01"
+              max="9999-12"
+              value={month}
+              onChange={(e) => change(e.target.value)}
+            />
+          </label>
+          <button
+            aria-label="下個月"
+            disabled={!month || month === "9999-12"}
+            onClick={() => change(monthAt(month, 1))}
+          >
+            <ChevronRight />
+          </button>
+        </div>
+      </div>
+      {!dialog && notice && <p role="alert">{notice}</p>}
+      {data && !sandbox && (
+        <p className="financeReadonly">
+          {liveLedger ? "正式帳本 · 唯讀" : "Google 試算表 · 唯讀驗收"}
+        </p>
+      )}
+      {props ? (
+        <>
+          {data?.issues.length ? (
+            <details className="finWarning">
+              <summary>部分資料不完整 · {data.issues.length} 個來源</summary>
+              {data.issues.join("、")}
+            </details>
+          ) : null}
+          {tab === 0 ? (
+            <Overview
+              {...props}
+              payments={payments}
+              transactions={() => {
+                wantSearch(true);
+                go(1);
+              }}
+              go={(i) => {
+                if (i === 3) setSection(1);
+                go(i);
+              }}
+            />
+          ) : tab === 1 ? (
+            <Analysis startSearch={searchFirst} {...props} s={detailed!} />
+          ) : tab === 2 ? (
+            <Planning {...props} s={detailed!} />
+          ) : tab === 4 ? (
+            <Reconcile
+              {...props}
+              payments={payments}
+              save={(x) =>
+                saveDrafts((old) => [...old.filter((v) => v.id !== x.id), x])
+              }
+            />
+          ) : tab === 5 ? (
+            <Advisor {...props} d={analysis!} s={detailed!} />
+          ) : (
+            <Accounts
+              {...props}
+              section={section}
+              select={setSection}
+              submit={(m) => load(month, sessionKey(), m)}
+            />
+          )}
+          {edit && !hidden && (
+            <Editor
+              edit={edit}
+              d={props.d}
+              close={() => setEdit(undefined)}
+              submit={(m) => load(month, sessionKey(), m)}
+            />
+          )}
+        </>
+      ) : (
+        <section className="panel finConnect">
+          <Wallet size={30} />
+          <h2>
+            {busy
+              ? status
+              : expired
+                ? "請重新授權"
+                : configured
+                  ? "連線查看財務資料"
+                  : "尚未設定財務服務"}
+          </h2>
+          <p>
+            {!configured
+              ? "請先設定財務專用服務，再連線查看財務資料。"
+              : sdk === "failed"
+                ? "無法載入 Google 授權服務，請檢查網路後重試。"
+                : sdk === "loading"
+                  ? "準備 Google 授權服務…"
+                  : busy
+                    ? "請稍候，完成驗證後會自動更新。"
+                    : liveLedger
+                      ? "使用本人 Google 帳號授權，再輸入財務金鑰。Google 會授予電子郵件地址及所有試算表的唯讀權限。財務中心只讀取指定帳本。"
+                      : "使用隔離測試帳號授權，再以財務金鑰或裝置解鎖。授權範圍包含電子郵件地址及該帳號可檢視的所有試算表。"}
+          </p>
+          {configured && !busy && (
+            <Button
+              variant="primary"
+              disabled={!month || verifying || sdk === "loading"}
+              onClick={connectGoogle}
+            >
+              <Link2 />
+              {expired ? "重新授權" : sdk === "failed" ? "重試載入" : "連線"}
+            </Button>
+          )}
+        </section>
+      )}
+      <p className="finSafety">
+        {sandbox ? "模擬資料" : "唯讀"} · 30 分鐘後自動鎖定
+      </p>
+      {connected && (
+        <button className="mx-auto" onClick={() => lock("尚未連線", true)}>
+          <Unplug />
+          中斷連線並清除畫面資料
+        </button>
+      )}
+      {(canEnroll || saved) && (
+        <div className="flex flex-wrap gap-3 justify-center">
+          {!saved && data && (
+            <button disabled={verifying} onClick={() => authorize(true)}>
+              <Fingerprint />
+              記住此裝置
+            </button>
+          )}
+          {saved && (
+            <button onClick={remove}>
+              <Trash2 />
+              清除裝置授權
+            </button>
+          )}
+          {verifying && <button onClick={() => lock()}>取消驗證</button>}
+        </div>
+      )}
+      {dialog && (
+        <Sheet title="連線財務資料" close={() => lock("尚未連線")}>
+          {canEnroll && saved && (
+            <Button
+              className="w-full"
+              disabled={verifying}
+              onClick={() => authorize(false)}
+            >
+              <Fingerprint />
+              使用裝置驗證解鎖
+            </Button>
+          )}
+          {notice && <p role="alert">{notice}</p>}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const input = e.currentTarget.querySelector("input")!;
+              const key = input.value;
+              input.value = "";
+              void load(month, key, undefined, true);
+            }}
+          >
+            <label>
+              財務金鑰
+              <input
+                type="password"
+                required
+                autoComplete="off"
+                pattern="[a-f0-9]{64}"
+                title="請輸入 64 位小寫十六進位字元"
+              />
+            </label>
+            <p>
+              {liveLedger
+                ? "已取得 Google 授權。請輸入財務金鑰以唯讀方式開啟帳本。"
+                : "已取得 Google 授權。請使用隔離環境的財務金鑰，切勿輸入正式金鑰。"}
+            </p>
+            {canEnroll && !saved && (
+              <p>成功連線後可選「記住此裝置」，下次使用裝置驗證解鎖。</p>
+            )}
+            <Button disabled={verifying} variant="primary" className="w-full">
+              確認連線
+            </Button>
+          </form>
+        </Sheet>
+      )}
+    </div>
+  );
+}

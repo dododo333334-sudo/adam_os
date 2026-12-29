@@ -25,6 +25,8 @@ jobs:
       - run: npm run lint
       - name: Build Adam OS
         env:
+          # Public Apps Script executable ID only. Never include credentials or sheet IDs.
+          VITE_FINANCE_LIVE_DEPLOYMENT_ID: ${{ github.repository == 'dododo333334-sudo/adam_os' && github.ref == 'refs/heads/main' && 'AKfycbw7WtZA2CHjk1Ttbv2Ri0dfDvH2I1pBtDTUSFwvo0RaYVA2vv9Q2xouHDawFxWyZi2Iuw' || '' }}
           # Public workout-map deployment URL only. Never put a read key here.
           VITE_FITNESS_ENDPOINT: ${{ github.repository == 'dododo333334-sudo/adam_os' && 'https://script.google.com/macros/s/AKfycbzSymt5VIeszrfpBFbBAP7dCKQ8QizmnXb-XqA6J5PVrlTNA8egX3K6lQz-t9gbmPs6kA/exec' || '' }}
         run: npm run build

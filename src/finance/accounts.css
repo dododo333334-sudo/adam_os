@@ -1,0 +1,308 @@
+.pf,
+.pfForm,
+.pfDetail {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.pf .bar {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.pf .bar h2 {
+  flex: 1;
+  min-width: 0;
+}
+.pf button:focus-visible,
+.pfForm :focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.pfTabs {
+  display: flex;
+  padding: 3px;
+  background: color-mix(in srgb, var(--sub) 12%, transparent);
+  border-radius: 15px;
+  margin: 8px 0 15px;
+}
+.finance .pfTabs button {
+  flex: 1;
+  min-height: 44px;
+  color: var(--quiet);
+  border-radius: 12px;
+  font-size: 14px;
+}
+.finance .pfTabs button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--card);
+  box-shadow: 0 1px 5px #19233918;
+  font-weight: 650;
+}
+.pfTitle {
+  margin: 6px 0;
+}
+.pfNums,
+.pfFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 88px), 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.pfNums > div {
+  font-size: 13px;
+  color: var(--quiet);
+}
+.pfNums b {
+  display: block;
+  color: var(--ink);
+  font-size: 15px;
+  margin-top: 4px;
+  font-weight: 600;
+}
+.pfDonut {
+  display: grid;
+  grid-template-columns: 39% 1fr;
+  align-items: center;
+  gap: 18px;
+  margin: 12px 0 20px;
+}
+.pfRing {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  position: relative;
+  max-width: 145px;
+  width: 100%;
+  margin: auto;
+}
+.pfRing:before {
+  content: "";
+  position: absolute;
+  inset: 15%;
+  background: var(--card);
+  border-radius: 50%;
+}
+.pfRing svg {
+  z-index: 1;
+  color: var(--accent);
+  width: 28%;
+  height: 28%;
+}
+.pfLegend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  padding: 6px 0;
+}
+.pfLegend i {
+  height: 9px;
+  width: 9px;
+  border-radius: 50%;
+}
+.pfLegend b {
+  margin-left: auto;
+  font-weight: 600;
+}
+.finance .pfRow {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 36px 1fr minmax(0, auto) 16px;
+  text-align: left;
+  gap: 10px;
+  min-height: 70px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font-weight: 550;
+  padding: 8px 0;
+}
+.pfRow > i {
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, currentColor 11%, var(--card));
+  height: 36px;
+  border-radius: 12px;
+}
+.pfRow > span {
+  min-width: 66px;
+}
+.pfRow > svg {
+  color: var(--quiet);
+}
+.pfRow b {
+  font-weight: 600;
+  text-align: right;
+}
+.pfRow small {
+  font-weight: 400;
+  margin-top: 3px;
+}
+.pfCard {
+  overflow: hidden;
+}
+.pfPlastic {
+  padding: 9px 18px 18px;
+  background: linear-gradient(120deg, #294782, #283557);
+  color: white;
+  font-size: 13px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.pfPlastic:before {
+  content: "";
+  position: absolute;
+  width: 225px;
+  height: 225px;
+  right: -60px;
+  bottom: -98px;
+  border: 1px solid #ffffff24;
+  box-shadow:
+    0 0 0 19px #ffffff09,
+    0 0 0 40px #ffffff09,
+    0 0 0 63px #ffffff09;
+  transform: rotate(-32deg);
+  border-radius: 37%;
+  z-index: -1;
+}
+.pfPlastic.tone1 {
+  background: linear-gradient(130deg, #136b65, #184452);
+}
+.pfPlastic.tone2 {
+  background: linear-gradient(130deg, #805166, #47344f);
+}
+.pfPlastic .bar:first-child {
+  margin-bottom: 10px;
+}
+.finance .pfPlastic :is(button, h2 svg) {
+  color: white;
+}
+.pfPlastic strong,
+.pfLoan strong {
+  display: block;
+  font-size: clamp(21px, 6vw, 27px);
+  font-weight: 620;
+  letter-spacing: -0.6px;
+}
+.pfPlastic strong {
+  margin: 2px 0 16px;
+}
+.pfBadge {
+  padding: 4px 10px;
+  border-radius: 15px;
+  background: #ffffff22;
+}
+.pfInside {
+  padding: 6px 17px 12px;
+}
+.pfInside .bar,
+.pfLine {
+  font-size: 14px;
+}
+.pfAlert {
+  background: color-mix(in srgb, #f29748 14%, var(--card));
+  color: #984512;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 10px 0 4px;
+}
+.dark .pfAlert {
+  color: #ffc78e;
+}
+.pf details,
+.pfLine {
+  border-top: 1px solid var(--line);
+}
+.pfLine:not(details) {
+  padding: 9px 0;
+}
+.pfLine summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+.pfLine summary:after {
+  content: "＋";
+  color: var(--accent);
+}
+.pfLine[open] summary:after {
+  content: "−";
+}
+.pfLine summary b {
+  margin-left: auto;
+}
+.pf details {
+  font-size: 14px;
+}
+.pfLoan {
+  border-radius: 15px;
+  padding: 14px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--card));
+  margin: 14px 0;
+}
+.pfLoan b {
+  font-size: 13px;
+  color: var(--accent);
+}
+.pfTrend {
+  margin: 6px 0 12px;
+}
+.pfTrend svg {
+  width: 100%;
+  height: auto;
+}
+.pf select {
+  width: auto;
+  max-width: 55%;
+  min-height: 44px;
+}
+.pfFields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+}
+.pfFields label,
+.pfForm input {
+  min-width: 0;
+  max-width: 100%;
+}
+.pfForm .pfCheck {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.pfForm p {
+  font-size: 14px;
+  margin: 14px 0;
+}
+.pfForm button {
+  margin-top: 10px;
+}
+.pfForm [role="alert"] {
+  color: var(--ink);
+  border-left: 3px solid #eb874d;
+  padding: 8px;
+}
+@media (max-width: 380px) {
+  .pfDonut {
+    gap: 12px;
+  }
+  .pfLegend {
+    font-size: 13px;
+  }
+  .finance .pfRow {
+    gap: 6px;
+    font-size: 13px;
+  }
+  .pfNums b {
+    font-size: 14px;
+  }
+  .pfInside .pfNums {
+    gap: 6px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

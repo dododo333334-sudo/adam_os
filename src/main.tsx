@@ -8,6 +8,11 @@ import {
 import { createRoot } from "react-dom/client";
 import {
   House,
+  ChartPie,
+  Wallet,
+  Landmark,
+  ScanLine,
+  Sparkles,
   LayoutGrid,
   Search,
   Settings,
@@ -43,6 +48,7 @@ import { Summaries } from "./api";
 import { Sheet, Sort, Button } from "./ui";
 import "./style.css";
 import { Fitness, fitnessTabs, fitnessIcons } from "./Fitness";
+import { Finance } from "./finance/Finance";
 const routes = [
   "",
   "#/tools",
@@ -52,6 +58,12 @@ const routes = [
   "#/fitness/training",
   "#/fitness/body",
   "#/fitness/coach",
+  "#/finance",
+  "#/finance/analysis",
+  "#/finance/budget",
+  "#/finance/accounts",
+  "#/finance/reconcile",
+  "#/finance/advisor",
 ];
 const currentPage = () => Math.max(0, routes.indexOf(location.hash));
 const pages = ["首頁", "全部工具", "搜尋", "設定"];
@@ -110,7 +122,8 @@ function App() {
     set(next);
   }
   const { tools, groups, favorites } = s;
-  const fitness = page >= 4;
+  const finance = page >= 8;
+  const fitness = page >= 4 && !finance;
   const entry = tools.find((t) => t.id === "t1");
   const fav = favorites.map((id) => tools.find((t) => t.id === id)!);
   function go(i: number, f = "") {
@@ -350,12 +363,23 @@ function App() {
             <img width="34" src={import.meta.env.BASE_URL + "logo.svg"} />
             Adam OS
           </button>
-          <nav aria-label={fitness ? "健身中心" : "主要導覽"}>
-            {(fitness ? fitnessTabs : pages).map((a, i) => {
-              const index = fitness ? i + 4 : i;
-              const I = fitness
-                ? fitnessIcons[i]
-                : [House, LayoutGrid, Search, Settings][i];
+          <nav
+            aria-label={
+              finance ? "財務中心" : fitness ? "健身中心" : "主要導覽"
+            }
+          >
+            {(finance
+              ? ["總覽", "分析", "預算", "帳戶", "對帳", "顧問"]
+              : fitness
+                ? fitnessTabs
+                : pages
+            ).map((a, i) => {
+              const index = finance ? i + 8 : fitness ? i + 4 : i;
+              const I = finance
+                ? [House, ChartPie, Wallet, Landmark, ScanLine, Sparkles][i]
+                : fitness
+                  ? fitnessIcons[i]
+                  : [House, LayoutGrid, Search, Settings][i];
               return (
                 <Button
                   key={a}
@@ -386,8 +410,13 @@ function App() {
           </div>
         </div>
       </header>
-      <main className="wrap" key={fitness ? "fitness" : page}>
-        {fitness ? (
+      <main
+        className="wrap"
+        key={finance ? "finance" : fitness ? "fitness" : page}
+      >
+        {finance ? (
+          <Finance tab={page - 8} go={(i) => go(i + 8)} home={() => go(0)} />
+        ) : fitness ? (
           <Fitness tab={page - 4} tool={entry} date={date} home={() => go(0)} />
         ) : page === 0 ? (
           <>
@@ -431,6 +460,15 @@ function App() {
                     <strong className="truncate">{g.name}</strong>
                     <ChevronRight />
                   </button>
+                  {g.id === "g1" && (
+                    <a className="row" href="#/finance">
+                      <span className="badge">
+                        <ChartPie />
+                      </span>
+                      財務中心
+                      <ChevronRight />
+                    </a>
+                  )}
                   {visible.filter((t) => t.cat === g.id).map((t) => launch(t))}
                 </section>
               ))}
