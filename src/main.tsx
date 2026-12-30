@@ -1,4 +1,11 @@
 import {
+  accountRoutes,
+  transactionRoute,
+  shortcut,
+  builtIns,
+  type LinkTool,
+} from "./shortcuts";
+import {
   useState,
   useEffect,
   useRef,
@@ -64,7 +71,11 @@ const routes = [
   "#/finance/reconcile",
   "#/finance/advisor",
 ];
-const currentPage = () => Math.max(0, routes.indexOf(location.hash));
+function currentPage(hash: string) {
+  if (accountRoutes.includes(hash)) return 11;
+  if (hash === transactionRoute) return 9;
+  return Math.max(0, routes.indexOf(hash));
+}
 const pages = ["首頁", "全部工具", "搜尋", "設定"];
 function Badge({ x }: { x: Group }) {
   const I = icons[x.icon];
@@ -79,13 +90,14 @@ function Badge({ x }: { x: Group }) {
 }
 function App() {
   const [s, set] = useState(read),
-    [page, P] = useState(currentPage),
+    [hash, setHash] = useState(location.hash),
     [folder, openFolder] = useState(""),
     [mode, M] = useState(""),
     [edit, E] = useState<Group | Tool>(),
     [query, Q] = useState(""),
     [filter, F] = useState(""),
     [date, D] = useState(new Date());
+  const page = currentPage(hash);
   const [night, N] = useState(
     matchMedia("(prefers-color-scheme: dark)").matches,
   );
@@ -126,17 +138,20 @@ function App() {
   const finance = page >= 8;
   const fitness = page >= 4 && !finance;
   const entry = tools.find((t) => t.id === "t1");
-  const fav = favorites.map((id) => tools.find((t) => t.id === id)!);
-  function go(i: number, f = "") {
-    if (location.hash !== routes[i])
-      history.pushState(
-        null,
-        "",
-        location.pathname + location.search + routes[i],
-      );
+  const catalog = [...builtIns(groups, tools), ...tools.map(shortcut)];
+  const fav = favorites.map((id) => catalog.find((t) => t.id === id)!);
+  function go(i: number, sub = 0) {
+    const next =
+      i === 11
+        ? accountRoutes[sub]
+        : i === 9 && sub === 1
+          ? transactionRoute
+          : routes[i];
+    if (location.hash !== next)
+      history.pushState(null, "", location.pathname + location.search + next);
     openFolder("");
-    P(i);
-    F(f);
+    setHash(next);
+    F("");
     Q("");
     M("");
     window.scrollTo(0, 0);
@@ -144,7 +159,7 @@ function App() {
   useEffect(() => {
     const sync = () => {
       openFolder("");
-      P(currentPage());
+      setHash(location.hash);
       F("");
       Q("");
       M("");
@@ -172,8 +187,7 @@ function App() {
           },
     );
   }
-  function launch(t: Tool, big = false) {
-    const center = t.id === "t1";
+  function launch(t: LinkTool, big = false) {
     const body = (
       <>
         <Badge x={t} />
@@ -181,16 +195,12 @@ function App() {
           {t.name}
           {big && (
             <small>
-              {center
-                ? "健身中心"
-                : t.url
-                  ? t.description || "開啟網站"
-                  : "尚未設定"}
+              {t.path || t.url ? t.description || "開啟網站" : "尚未設定"}
             </small>
           )}
         </span>
         {!big &&
-          (center ? (
+          (t.path ? (
             <ChevronRight />
           ) : t.url ? (
             <ArrowUpRight />
@@ -203,9 +213,9 @@ function App() {
       className: big ? "quick panel" : "row",
       title: t.description || t.name,
     };
-    if (center)
+    if (t.path)
       return (
-        <a {...props} key={t.id} href="#/fitness">
+        <a {...props} key={t.id} href={t.path}>
           {body}
         </a>
       );
@@ -220,57 +230,86 @@ function App() {
         {body}
       </a>
     ) : (
-      <button {...props} key={t.id} onClick={() => E(t)}>
+      <button
+        {...props}
+        key={t.id}
+        onClick={() => E(tools.find((v) => v.id === t.id))}
+      >
         {body}
       </button>
     );
   }
   const selected = groups.find((g) => g.id === folder);
-  const visible = tools.filter((t) => !t.hidden);
-  const children = visible.filter((t) => t.cat === folder);
-  const results = visible.filter((t) =>
-    (
-      t.name +
-      " " +
-      t.description +
-      " " +
-      groups.find((g) => g.id === t.cat)?.name
-    )
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+  const visible = catalog.filter((t) => !t.hidden);
+  const primary = visible.filter(
+    (t) =>
+      t.center ||
+      !t.path ||
+      t.cat !== (t.path.startsWith("#/fitness") ? "g0" : "g1"),
   );
-  const manage = (x: Group | Tool) => (
-    <>
+  const children = primary.filter((t) => t.cat === folder);
+  const term = query.trim().toLowerCase();
+  const results =
+    page === 2 && term
+      ? visible.filter((t) =>
+          [
+            t.name,
+            t.description,
+            t.keywords,
+            groups.find((g) => g.id === t.cat)?.name,
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(term),
+        )
+      : primary;
+  function star(t: Tool) {
+    const active = favorites.includes(t.id);
+    return (
       <button
-        className="grow justify-start overflow-hidden"
-        onClick={() => E(x)}
+        className="pen"
+        aria-label={(active ? "取消收藏" : "收藏") + t.name}
+        aria-pressed={active}
+        onClick={() =>
+          save({
+            favorites: active
+              ? favorites.filter((id) => id !== t.id)
+              : [...favorites, t.id],
+          })
+        }
       >
-        <Badge x={x} />
-        <span className="truncate">{x.name}</span>
-        {"hidden" in x && x.hidden && <EyeOff />}
+        <Star
+          fill={active ? "#f6b83f" : "none"}
+          stroke={active ? "#f6b83f" : "currentColor"}
+        />
       </button>
-      {"cat" in x && (
+    );
+  }
+  const manage = (x: Group | LinkTool) => {
+    const fixed = "builtIn" in x && x.builtIn;
+    return (
+      <>
         <button
-          aria-label="切換收藏"
-          onClick={() =>
-            save({
-              favorites: favorites.includes(x.id)
-                ? favorites.filter((i) => i !== x.id)
-                : [...favorites, x.id],
-            })
-          }
+          className="grow justify-start overflow-hidden"
+          disabled={fixed}
+          onClick={() => E(tools.find((t) => t.id === x.id) ?? x)}
         >
-          <Star
-            fill={favorites.includes(x.id) ? "#f6b83f" : "none"}
-            stroke={favorites.includes(x.id) ? "#f6b83f" : "currentColor"}
-          />
+          <Badge x={x} />
+          <span className="truncate">{x.name}</span>
+          {"hidden" in x && x.hidden && <EyeOff />}
         </button>
-      )}
-      <button aria-label="編輯" onClick={() => E(x)}>
-        <Pencil />
-      </button>
-    </>
-  );
+        {"cat" in x && star(x)}
+        {!fixed && (
+          <button
+            aria-label="編輯"
+            onClick={() => E(tools.find((t) => t.id === x.id) ?? x)}
+          >
+            <Pencil />
+          </button>
+        )}
+      </>
+    );
+  };
   const settings = (
     <div className="settings">
       <h2>外觀</h2>
@@ -419,30 +458,50 @@ function App() {
         key={finance ? "finance" : fitness ? "fitness" : page}
       >
         {finance ? (
-          <Finance tab={page - 8} go={(i) => go(i + 8)} home={() => go(0)} />
+          <Finance
+            tab={page - 8}
+            sub={
+              hash === transactionRoute
+                ? 1
+                : Math.max(0, accountRoutes.indexOf(hash))
+            }
+            go={(i, sub) => go(i + 8, sub)}
+            home={() => go(0)}
+          />
         ) : fitness ? (
           <Fitness tab={page - 4} tool={entry} date={date} home={() => go(0)} />
         ) : page === 0 ? (
           <>
             <h1 className="sr-only">工具分類</h1>
             <div className="folders">
-              {groups.map((g) => (
-                <button
-                  type="button"
-                  key={g.id}
-                  aria-haspopup="dialog"
-                  className="folder panel"
-                  style={{ "--tone": colors[g.color] } as CSSProperties}
-                  onClick={(e) => {
-                    folderButton.current = e.currentTarget;
-                    openFolder(g.id);
-                  }}
-                >
-                  <Badge x={g} />
-                  <strong>{g.name}</strong>
-                  <ChevronRight />
-                </button>
-              ))}
+              {groups.map((g) => {
+                const list = primary.filter((t) => t.cat === g.id);
+                const direct =
+                  list.length === 1 && list[0].center
+                    ? list[0].path
+                    : undefined;
+                return (
+                  <button
+                    type="button"
+                    key={g.id}
+                    aria-haspopup={direct ? undefined : "dialog"}
+                    className="folder panel"
+                    style={{ "--tone": colors[g.color] } as CSSProperties}
+                    onClick={(e) => {
+                      if (direct) {
+                        go(currentPage(direct));
+                        return;
+                      }
+                      folderButton.current = e.currentTarget;
+                      openFolder(g.id);
+                    }}
+                  >
+                    <Badge x={g} />
+                    <strong>{g.name}</strong>
+                    <ChevronRight />
+                  </button>
+                );
+              })}
               {!groups.length && (
                 <Button className="panel" onClick={() => add(true)}>
                   <Plus />
@@ -457,24 +516,8 @@ function App() {
                 returnFocus={folderButton}
               >
                 <div className="folder-tools">
-                  {selected.id === "g1" && (
-                    <a className="row" href="#/finance">
-                      <span
-                        className="badge"
-                        style={
-                          { "--tone": colors[selected.color] } as CSSProperties
-                        }
-                      >
-                        <ChartPie />
-                      </span>
-                      財務中心
-                      <ChevronRight />
-                    </a>
-                  )}
                   {children.map((t) => launch(t))}
-                  {!children.length && selected.id !== "g1" && (
-                    <p>這個分類目前沒有可顯示的工具。</p>
-                  )}
+                  {!children.length && <p>這個分類目前沒有可顯示的工具。</p>}
                 </div>
               </Sheet>
             )}
@@ -572,13 +615,19 @@ function App() {
                           {list.map((t) => (
                             <div className="flex items-center" key={t.id}>
                               {launch(t)}
-                              <button
-                                className="pen"
-                                aria-label={"編輯" + t.name}
-                                onClick={() => E(t)}
-                              >
-                                <Pencil />
-                              </button>
+                              {t.builtIn || (page === 2 && t.path) ? (
+                                star(t)
+                              ) : (
+                                <button
+                                  className="pen"
+                                  aria-label={"編輯" + t.name}
+                                  onClick={() =>
+                                    E(tools.find((v) => v.id === t.id))
+                                  }
+                                >
+                                  <Pencil />
+                                </button>
+                              )}
                             </div>
                           ))}
                         </section>
@@ -639,7 +688,7 @@ function App() {
                 save={(list) => save({ favorites: list.map((t) => t.id) })}
               />
               <h3>其他工具</h3>
-              {tools
+              {catalog
                 .filter((t) => !favorites.includes(t.id))
                 .map((t) => (
                   <div className="sort" key={t.id}>

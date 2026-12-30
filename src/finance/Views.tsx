@@ -820,8 +820,10 @@ function Calendar({
     </Card>
   );
 }
-export function Analysis(p: Props & { startSearch: boolean }) {
-  const [showSearch, setSearch] = useState(p.startSearch);
+export function Analysis(
+  p: Props & { showSearch: boolean; setSearch: (v: boolean) => void },
+) {
+  const { showSearch, setSearch } = p;
   const { s, d, edit, hidden, money } = p;
   const [category, pick] = useState(""),
     [day, setDay] = useState(""),

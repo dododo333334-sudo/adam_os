@@ -38,8 +38,9 @@ for (const [width, height] of [
         const health = p.getByRole("button", { name: "健康管理" });
         await health.click();
         const dialog = p.getByRole("dialog", { name: "健康管理" });
-        await dialog.getByText("健身紀錄").waitFor();
-        assert.equal(await dialog.locator(".row").count(), 3);
+        await dialog.getByRole("link", { name: "健身中心" }).waitFor();
+        await dialog.getByText("飲食管理").waitFor();
+        assert.equal(await dialog.locator(".row").count(), 2);
         if (width === 390)
           await p.screenshot({ path: "shots/tools-" + colorScheme + ".png" });
         await p.keyboard.press("Escape");
@@ -48,6 +49,15 @@ for (const [width, height] of [
         );
         await p.getByRole("button", { name: "財務管理" }).click();
         await p.getByRole("link", { name: "財務中心" }).waitFor();
+        await p.getByRole("dialog").getByText("股票分析").waitFor();
+        assert.equal(
+          await p.locator('[role="dialog"] .row,dialog .row').count(),
+          2,
+        );
+        if (width === 390)
+          await p.screenshot({
+            path: "shots/tools-finance-" + colorScheme + ".png",
+          });
         await p.getByLabel("關閉").click();
         await dialog.waitFor({ state: "hidden" });
       }
@@ -194,6 +204,64 @@ for (const [i, route] of ["", "#/tools", "#/search", "#/settings"].entries()) {
   );
 }
 console.log("CRUD, search, touch, storage, themes, backup, offline OK");
+const shortcuts = await browser.newPage({
+  viewport: { width: 390, height: 844 },
+  reducedMotion: "reduce",
+});
+shortcuts.setDefaultTimeout(6000);
+await shortcuts.goto(url + "#/search");
+const queryBox = shortcuts.getByRole("searchbox");
+for (const [term, href] of [
+  ["身體健康", "#/fitness/body"],
+  ["健身紀錄", "#/fitness"],
+  ["個人記帳", "#/finance/analysis/transactions"],
+  ["資產管理", "#/finance/accounts"],
+  ["信用卡", "#/finance/accounts/cards"],
+]) {
+  await queryBox.fill(term);
+  assert.equal(
+    await shortcuts.locator(".catalog a.row").first().getAttribute("href"),
+    href,
+  );
+}
+await shortcuts
+  .getByRole("button", { name: "收藏信用卡管理", exact: true })
+  .click();
+await queryBox.fill("預算");
+await shortcuts
+  .getByRole("button", { name: "收藏預算管理", exact: true })
+  .click();
+await shortcuts.reload();
+await shortcuts.locator("nav button").nth(1).click();
+await shortcuts.locator('.quick[href="#/finance/budget"]').waitFor();
+await shortcuts.locator('.quick[href="#/finance/accounts/cards"]').click();
+await shortcuts.waitForURL("**/#/finance/accounts/cards");
+await shortcuts.reload();
+await shortcuts.getByRole("heading", { level: 1, name: "帳戶管理" }).waitFor();
+await shortcuts.evaluate(() => {
+  const key = "adam-os.v1";
+  const s = JSON.parse(localStorage.getItem(key));
+  for (const t of s.tools) {
+    if (["t3", "t7"].includes(t.id)) t.hidden = true;
+    if (t.id === "t2") t.url = "https://example.org/body";
+  }
+  localStorage.setItem(key, JSON.stringify(s));
+});
+await shortcuts.goto(url);
+await shortcuts.reload();
+await shortcuts.getByRole("button", { name: "健康管理" }).click();
+assert.equal(
+  await shortcuts.getByRole("link", { name: "身體健康" }).getAttribute("href"),
+  "https://example.org/body",
+);
+await shortcuts.keyboard.press("Escape");
+await shortcuts.getByRole("button", { name: "財務管理" }).click();
+await shortcuts.waitForURL("**/#/finance");
+assert.equal(await shortcuts.getByRole("dialog").count(), 0);
+await shortcuts.goBack();
+await shortcuts.locator(".folders").waitFor();
+await shortcuts.close();
+console.log("Center shortcuts OK");
 if (process.env.DEMO) {
   const demo = await browser.newPage();
   await demo.setContent(
