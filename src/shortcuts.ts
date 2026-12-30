@@ -20,6 +20,7 @@ const destinations = new Map([
   ["t5", [transactionRoute, "財務中心", "交易查詢 記一筆"]],
   ["t6", [accountRoutes[0], "財務中心", "帳戶管理"]],
   ["t8", [accountRoutes[1], "財務中心", "刷卡 卡費"]],
+  ["t16", ["#/vehicles/jet-sl", "加油與保養", "機車 95 油耗 里程 JET SL 125"]],
 ]);
 
 export function shortcut(t: Tool): LinkTool {

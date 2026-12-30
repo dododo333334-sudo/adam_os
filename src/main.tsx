@@ -55,6 +55,7 @@ import { Sheet, Sort, Button } from "./ui";
 import "./style.css";
 import { Fitness, fitnessTabs, fitnessIcons } from "./Fitness";
 import { Finance } from "./finance/Finance";
+import { Scooter } from "./Scooter";
 const routes = [
   "",
   "#/tools",
@@ -70,6 +71,7 @@ const routes = [
   "#/finance/accounts",
   "#/finance/reconcile",
   "#/finance/advisor",
+  "#/vehicles/jet-sl",
 ];
 function currentPage(hash: string) {
   if (accountRoutes.includes(hash)) return 11;
@@ -135,8 +137,9 @@ function App() {
     set(next);
   }
   const { tools, groups, favorites } = s;
-  const finance = page >= 8;
-  const fitness = page >= 4 && !finance;
+  const scooter = hash === "#/vehicles/jet-sl";
+  const finance = page >= 8 && !scooter;
+  const fitness = page >= 4 && page < 8;
   const entry = tools.find((t) => t.id === "t1");
   const catalog = [...builtIns(groups, tools), ...tools.map(shortcut)];
   const fav = favorites.map((id) => catalog.find((t) => t.id === id)!);
@@ -244,6 +247,7 @@ function App() {
   const primary = visible.filter(
     (t) =>
       t.center ||
+      t.path === "#/vehicles/jet-sl" ||
       !t.path ||
       t.cat !== (t.path.startsWith("#/fitness") ? "g0" : "g1"),
   );
@@ -470,6 +474,8 @@ function App() {
           />
         ) : fitness ? (
           <Fitness tab={page - 4} tool={entry} date={date} home={() => go(0)} />
+        ) : scooter ? (
+          <Scooter />
         ) : page === 0 ? (
           <>
             <h1 className="sr-only">工具分類</h1>

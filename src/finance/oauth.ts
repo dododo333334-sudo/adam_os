@@ -185,3 +185,25 @@ export function authorizeGoogle(
     }
   });
 }
+
+// Keep vehicle access separate from finance sessions and request read-only access.
+export function requestSheetReader() {
+  return new Promise<Grant>((resolve, reject) => {
+    const oauth = gis();
+    if (!oauth) return reject(Error("google"));
+    const scope = "https://www.googleapis.com/auth/spreadsheets.readonly";
+    oauth
+      .initTokenClient({
+        client_id: clientId,
+        scope,
+        include_granted_scopes: false,
+        prompt: "",
+        callback: (r) =>
+          r.access_token && r.scope?.split(" ").includes(scope)
+            ? resolve(r)
+            : reject(Error("scope")),
+        error_callback: () => reject(Error("popup")),
+      })
+      .requestAccessToken();
+  });
+}
