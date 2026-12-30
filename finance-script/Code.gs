@@ -499,7 +499,9 @@ function noteImpact_(raw, kind, amount) {
   if (kind === "內部移轉") return { impact: 0 };
   const expense = kind === "支出" ? amount : 0;
   const text = raw.normalize("NFKC").replace(/\s+/g, "");
-  if (!text) return { impact: expense };
+  // Merchant names, invoice numbers and other ordinary notes do not
+  // change budget treatment. Only budget instructions need parsing.
+  if (!text.includes("預算")) return { impact: expense };
   const pending = { impact: null };
   const excluded = /不(?:計|列)?入預算/.test(text);
   const rest = text.replace(/不(?:計|列)?入預算/g, "");
