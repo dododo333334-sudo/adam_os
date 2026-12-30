@@ -5,6 +5,21 @@ import "./scooter.css";
 
 const storageKey = "adam-os.jet-sheet";
 const prefix = "https://docs.google.com/spreadsheets/d/";
+const pausedKey = storageKey + ".paused";
+// A live grant belongs only to this tab and this sheet. Never persist tokens.
+let reader: { id: string; token: string; expires: number } | undefined;
+let forgetTimer = 0;
+function forgetReader() {
+  clearTimeout(forgetTimer);
+  reader = undefined;
+}
+function canResume() {
+  try {
+    return !localStorage.getItem(pausedKey);
+  } catch {
+    return false;
+  }
+}
 function savedLink() {
   try {
     const id = localStorage.getItem(storageKey);
@@ -101,62 +116,83 @@ export function Scooter() {
   const [data, setData] = useState<ReturnType<typeof dashboard>>();
   const [status, setStatus] = useState("載入 Google 登入服務…");
   const [ready, setReady] = useState(false);
-  const session = useRef({
-    token: "",
-    timer: 0,
-    controller: new AbortController(),
-  });
+  const session = useRef(new AbortController());
+  const expiry = useRef(0);
   function reset(message: string) {
-    const s = session.current;
-    s.controller.abort();
-    s.token = "";
-    clearTimeout(s.timer);
+    session.current.abort();
+    clearTimeout(expiry.current);
+    forgetReader();
     setData(undefined);
     setStatus(message);
   }
+  function disconnect() {
+    reset("");
+    try {
+      localStorage.setItem(pausedKey, "1");
+    } catch {
+      /* Storage disabled. */
+    }
+  }
   function init() {
+    const { signal } = session.current;
     setStatus("載入 Google 登入服務…");
     prepareGoogle()
       .then(() => {
+        if (signal.aborted) return;
         setReady(true);
-        setStatus("");
+        if (id && canResume()) void sync(true);
+        else setStatus("");
       })
-      .catch(() => setStatus("無法載入 Google 登入服務，請檢查網路。"));
+      .catch(() => {
+        if (!signal.aborted)
+          setStatus("無法載入 Google 登入服務，請檢查網路。");
+      });
   }
   useEffect(() => {
+    session.current = new AbortController();
     init();
-    const s = session.current;
     return () => {
-      s.controller.abort();
-      clearTimeout(s.timer);
-      s.token = "";
+      session.current.abort();
+      clearTimeout(expiry.current);
     };
   }, []);
-  async function sync() {
+  async function sync(automatic = false) {
     if (!id) return setStatus("請貼上有效的 Google 試算表連結。");
-    const s = session.current;
-    s.controller.abort();
-    s.controller = new AbortController();
-    const { signal } = s.controller;
+    session.current.abort();
+    session.current = new AbortController();
+    const { signal } = session.current;
     setStatus("連線中…");
     const timeout = window.setTimeout(
-      () => reset("連線逾時，請重試。"),
-      s.token ? 15000 : 90000,
+      () => reset(automatic ? "請按下方按鈕重新連線。" : "連線逾時，請重試。"),
+      automatic ? 12000 : data ? 15000 : 90000,
     );
+    signal.addEventListener("abort", () => clearTimeout(timeout), {
+      once: true,
+    });
     try {
-      if (!s.token) {
-        const grant = await requestSheetReader();
+      if (reader?.id !== id || reader.expires <= Date.now()) {
+        forgetReader();
+        const grant = await requestSheetReader(automatic);
         if (signal.aborted) return;
-        s.token = grant.access_token!;
-        s.timer = window.setTimeout(
-          () => reset("授權已到期，請重新連線。"),
-          Number(grant.expires_in || 3600) * 1000,
-        );
+        const lifetime = Number(grant.expires_in) * 1000;
+        if (!Number.isFinite(lifetime) || lifetime <= 0) throw Error("expired");
+        reader = {
+          id,
+          token: grant.access_token!,
+          expires: Date.now() + lifetime,
+        };
+        forgetTimer = window.setTimeout(forgetReader, lifetime);
       }
-      const next = await read(id, s.token, signal);
+      clearTimeout(expiry.current);
+      expiry.current = window.setTimeout(
+        () => reset("授權已到期，請重新連線。"),
+        reader.expires - Date.now(),
+      );
+      const next = await read(id, reader.token, signal);
       if (!signal.aborted) {
         try {
           localStorage.setItem(storageKey, id);
+          localStorage.removeItem(pausedKey);
         } catch {
           /* Private browsing can disable storage. */
         }
@@ -170,7 +206,9 @@ export function Scooter() {
             ? "請確認加油日期與里程依序遞增，且里程沒有重複。"
             : e instanceof Error && e.message === "jobs"
               ? "請確認保養項目、目標里程與完成日期及里程。"
-              : "連線失敗，請檢查網路、允許彈出視窗並選擇可讀取試算表的帳號。",
+              : automatic
+                ? "無法自動連線，請按下方按鈕重新授權。"
+                : "連線失敗，請檢查網路、允許彈出視窗並選擇可讀取試算表的帳號。",
         );
     } finally {
       clearTimeout(timeout);
@@ -187,11 +225,11 @@ export function Scooter() {
         </a>
         {data && (
           <>
-            <button disabled={busy} onClick={sync}>
+            <button disabled={busy} onClick={() => sync()}>
               <RefreshCw />
               更新
             </button>
-            <button onClick={() => reset("")}>中斷連線</button>
+            <button onClick={disconnect}>中斷連線</button>
           </>
         )}
       </div>
@@ -201,49 +239,50 @@ export function Scooter() {
       </div>
       {status && <p role="status">{status}</p>}
       {!data ? (
-        <div className="panel">
-          <h2>
-            <Fuel />
-            加油與保養
-          </h2>
-          <p>
-            首次使用請貼上 JET SL
-            試算表連結並授權唯讀。這台裝置只記住試算表識別碼，離開本頁即清除授權憑證。
-          </p>
-          <label>
-            試算表連結
-            <input
-              value={link}
-              disabled={busy}
-              placeholder="貼上 Google 試算表網址"
-              autoComplete="off"
-              onChange={(e) => setLink(e.target.value)}
-            />
-          </label>
-          {link && (
+        busy ? null : (
+          <div className="panel">
+            <h2>
+              <Fuel />
+              加油與保養
+            </h2>
+            <p>
+              首次連接後，這台裝置會記住試算表連結並嘗試自動連線。唯讀授權只保留在分頁記憶體，按「中斷連線」可停止自動連線。
+            </p>
+            <label>
+              試算表連結
+              <input
+                value={link}
+                disabled={busy}
+                placeholder="貼上 Google 試算表網址"
+                autoComplete="off"
+                onChange={(e) => setLink(e.target.value)}
+              />
+            </label>
+            {link && (
+              <button
+                disabled={busy}
+                onClick={() => {
+                  setLink("");
+                  setStatus("");
+                  try {
+                    localStorage.removeItem(storageKey);
+                  } catch {
+                    /* Storage disabled. */
+                  }
+                }}
+              >
+                清除連結
+              </button>
+            )}
             <button
+              className="connect"
               disabled={busy}
-              onClick={() => {
-                setLink("");
-                setStatus("");
-                try {
-                  localStorage.removeItem(storageKey);
-                } catch {
-                  /* Storage disabled. */
-                }
-              }}
+              onClick={ready ? () => sync() : init}
             >
-              清除連結
+              {ready ? "連接 Google 試算表" : "重新載入"}
             </button>
-          )}
-          <button
-            className="connect"
-            disabled={busy}
-            onClick={ready ? sync : init}
-          >
-            {ready ? "連接 Google 試算表" : "重新載入"}
-          </button>
-        </div>
+          </div>
+        )
       ) : (
         <>
           <div className="jetgrid">

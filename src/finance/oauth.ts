@@ -187,7 +187,7 @@ export function authorizeGoogle(
 }
 
 // Keep vehicle access separate from finance sessions and request read-only access.
-export function requestSheetReader() {
+export function requestSheetReader(automatic: boolean) {
   return new Promise<Grant>((resolve, reject) => {
     const oauth = gis();
     if (!oauth) return reject(Error("google"));
@@ -197,9 +197,9 @@ export function requestSheetReader() {
         client_id: clientId,
         scope,
         include_granted_scopes: false,
-        prompt: "",
+        prompt: automatic ? "none" : "select_account",
         callback: (r) =>
-          r.access_token && r.scope?.split(" ").includes(scope)
+          !r.error && r.access_token && r.scope?.trim() === scope
             ? resolve(r)
             : reject(Error("scope")),
         error_callback: () => reject(Error("popup")),

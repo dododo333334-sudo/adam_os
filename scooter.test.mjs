@@ -15,7 +15,7 @@ try {
     await p.route("https://accounts.google.com/gsi/client", (r) =>
       r.fulfill({
         contentType: "application/javascript",
-        body: 'window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccessToken:()=>o.callback({access_token:"mock",scope:o.scope})})}}}',
+        body: 'window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccessToken:()=>{(window.prompts??=[]).push(o.prompt);if(o.prompt==="none"&&window.blocked)o.error_callback({type:"popup_failed_to_open"});else o.callback({access_token:"mock",expires_in:window.shortGrant?1:3600,scope:o.scope})}})}}}',
       }),
     );
     let fuel = [[46000, 1000, "", 30]],
@@ -47,6 +47,40 @@ try {
     const jet = p.locator(".jet");
     await jet.getByText("起始基準", { exact: false }).waitFor();
     assert.match(await jet.innerText(), /剩 200 km/);
+    const baseline = jet.getByText("起始基準", { exact: false });
+    const prompts = () => p.evaluate(() => window.prompts ?? []);
+    assert.deepEqual(await prompts(), ["select_account"]);
+    await jet.getByText("首頁").click();
+    await p.goBack();
+    await baseline.waitFor();
+    assert.deepEqual(await prompts(), ["select_account"]);
+    await p.reload();
+    await baseline.waitFor();
+    assert.deepEqual(await prompts(), ["none"]);
+    await jet.getByText("中斷連線").click();
+    await p.reload();
+    await connect.waitFor();
+    assert.deepEqual(await prompts(), []);
+    await p.evaluate(() => {
+      window.shortGrant = true;
+    });
+    await connect.click();
+    await baseline.waitFor();
+    await jet.getByText(/授權已到期/).waitFor();
+    assert.equal(await baseline.count(), 0);
+    await p.addInitScript(() => {
+      window.blocked = true;
+    });
+    await p.reload();
+    await jet.getByText(/無法自動連線/).waitFor();
+    await connect.click();
+    await baseline.waitFor();
+    assert.deepEqual(await prompts(), ["none", "select_account"]);
+    assert(
+      !(await p.evaluate(() =>
+        JSON.stringify([localStorage, sessionStorage]).includes("mock"),
+      )),
+    );
     fuel.push([46003, 1150, 120, 30], [46006, 1250, 60, 30]);
     jobs.push(["更換", 1100, 1101, 46001]);
     await jet.getByText("更新").click();
