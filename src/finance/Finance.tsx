@@ -52,12 +52,14 @@ import "./finance.css";
 
 export function Finance({
   home,
+  sub,
   tab,
   go,
 }: {
   home: () => void;
   tab: number;
-  go: (i: number) => void;
+  sub: number;
+  go: (i: number, sub?: number) => void;
 }) {
   const [month, select] = useState(() =>
     new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" })
@@ -66,8 +68,6 @@ export function Finance({
   );
   const [panel, setPanel] = useState<JournalPanel>();
   const [drafts, saveDrafts] = useState<Receipt[]>([]);
-  const [searchFirst, wantSearch] = useState(false);
-  const [section, setSection] = useState(0);
   const [edit, setEdit] = useState<Edit>(),
     [hidden, mask] = useState(false);
   const [status, set] = useState(configured ? "尚未連線" : "尚未設定連線");
@@ -147,8 +147,7 @@ export function Finance({
   useEffect(() => {
     setPanel(undefined);
     setEdit(undefined);
-    wantSearch(false);
-  }, [tab]);
+  }, [tab, sub]);
   useEffect(() => {
     if (!configured || sdk !== "ready" || tried.current) return;
     function resume() {
@@ -478,17 +477,16 @@ export function Finance({
             <Overview
               {...props}
               payments={payments}
-              transactions={() => {
-                wantSearch(true);
-                go(1);
-              }}
-              go={(i) => {
-                if (i === 3) setSection(1);
-                go(i);
-              }}
+              transactions={() => go(1, 1)}
+              go={(i) => go(i, i === 3 ? 1 : 0)}
             />
           ) : tab === 1 ? (
-            <Analysis startSearch={searchFirst} {...props} s={detailed!} />
+            <Analysis
+              showSearch={sub === 1}
+              setSearch={(v) => go(1, v ? 1 : 0)}
+              {...props}
+              s={detailed!}
+            />
           ) : tab === 2 ? (
             <Planning {...props} s={detailed!} />
           ) : tab === 4 ? (
@@ -504,8 +502,8 @@ export function Finance({
           ) : (
             <Accounts
               {...props}
-              section={section}
-              select={setSection}
+              section={sub}
+              select={(value) => go(3, value)}
               submit={(m) => load(month, m)}
             />
           )}

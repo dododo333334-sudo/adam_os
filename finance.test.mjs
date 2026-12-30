@@ -1756,7 +1756,10 @@ try {
       });
     });
     await p.clock.setFixedTime(new Date("2032-01-20T06:00:00Z"));
-    await p.goto("http://localhost:3002/adam_os/#/finance");
+    await p.goto(
+      "http://localhost:3002/adam_os/#/finance" +
+        (width === 390 ? "/accounts/cards" : ""),
+    );
     await see("尚未連線");
     const input = p.locator("input[type=month]");
     const connect = async () => {
@@ -1767,6 +1770,17 @@ try {
     };
     await input.fill(query.month);
     await connect();
+    if (width === 390) {
+      await see("信用卡管理");
+      const accountNav = p.getByRole("group", { name: "帳戶管理" });
+      await accountNav
+        .getByRole("button", { name: "貸款", exact: true })
+        .click();
+      await p.waitForURL("**/#/finance/accounts/loans");
+      await p.goBack();
+      await see("信用卡管理");
+      await p.getByRole("navigation").getByText("總覽").click();
+    }
     await see("NT$ 8,037");
     await see("NT$ 358,800");
     assert.equal(await p.locator(".fTx").count(), 5);
@@ -1781,6 +1795,7 @@ try {
     await p.locator(".finTasks summary").click();
     await p.getByRole("button", { name: "全部", exact: true }).click();
     await p.getByLabel("搜尋交易").waitFor();
+    await p.waitForURL("**/#/finance/analysis/transactions");
     await p.getByRole("navigation").getByText("總覽").click();
     await p.getByRole("button", { name: /待核對付款/ }).click();
     await see("2 筆需要確認");

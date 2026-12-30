@@ -1,3 +1,4 @@
+import { builtIns, shortcut } from "./shortcuts";
 import { useState } from "react";
 import {
   colors,
@@ -62,10 +63,14 @@ export function Editor({
           "？",
       )
     ) {
+      const groups = state.groups.filter((g) => g.id !== x.id);
+      const catalog = [...tools, ...builtIns(groups, tools)];
       save({
         tools,
-        groups: state.groups.filter((g) => g.id !== x.id),
-        favorites: state.favorites.filter((i) => tools.some((v) => v.id === i)),
+        groups,
+        favorites: state.favorites.filter((i) =>
+          catalog.some((v) => v.id === i),
+        ),
       });
       close();
     }
@@ -85,7 +90,11 @@ export function Editor({
           <label>
             網址
             <input
-              placeholder="https://　留空表示尚未設定"
+              placeholder={
+                shortcut({ ...t, url: "" }).path
+                  ? "留空使用中心捷徑"
+                  : "https://　留空表示尚未設定"
+              }
               type="url"
               maxLength={2048}
               value={t.url}

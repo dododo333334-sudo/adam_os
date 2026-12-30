@@ -1,3 +1,4 @@
+import { builtIns } from "./shortcuts";
 import { z } from "zod";
 import {
   HeartPulse,
@@ -126,10 +127,11 @@ export const schema = z
   })
   .refine(({ groups, tools, favorites }) => {
     const ids = [...groups, ...tools].map((x) => x.id);
+    const catalog = [...tools, ...builtIns(groups, tools)];
     return (
       new Set(ids).size === ids.length &&
       new Set(favorites).size === favorites.length &&
-      favorites.every((f) => tools.some((t) => t.id === f)) &&
+      favorites.every((f) => catalog.some((t) => t.id === f)) &&
       tools.every((t) => groups.some((g) => g.id === t.cat))
     );
   });
