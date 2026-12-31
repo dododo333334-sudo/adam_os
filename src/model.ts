@@ -130,7 +130,7 @@ const tool = group.extend({
 const stored = z
   .object({
     version: z.literal(1),
-    lifeMenu: z.literal(1).optional(),
+    lifeMenu: z.literal([1, 2]).optional(),
     theme: z.enum(["系統", "淺色", "深色"]),
     groups: z.array(group),
     tools: z.array(tool),
@@ -236,7 +236,25 @@ function upgradeLife(state: State): State {
   return { ...state, lifeMenu: 1, tools, favorites: [...new Set(favorites)] };
 }
 
-export const schema = stored.transform(upgradeLife);
+function retireWedding(state: State): State {
+  if (state.lifeMenu !== 1) return state;
+  const wedding = state.tools.find(
+    (t) => t.id === "t18" && t.cat === "g4" && t.name === "婚禮籌備",
+  );
+  if (!wedding) return { ...state, lifeMenu: 2 };
+  // Preserve saved links and notes in Manage Tools, outside the launcher.
+  const tools = wedding.url || wedding.description
+    ? state.tools.map((t) => t === wedding ? { ...t, hidden: true } : t)
+    : state.tools.filter((t) => t !== wedding);
+  return {
+    ...state,
+    lifeMenu: 2,
+    tools,
+    favorites: state.favorites.filter((id) => id !== wedding.id),
+  };
+}
+
+export const schema = stored.transform(upgradeLife).transform(retireWedding);
 export const initial = schema.parse(legacy);
 export const key = "adam-os.v1";
 export function read() {
