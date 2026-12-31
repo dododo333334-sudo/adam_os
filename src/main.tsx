@@ -59,6 +59,8 @@ import { Fitness, fitnessTabs, fitnessIcons } from "./Fitness";
 import { onLock } from "./finance/session";
 import { Finance, financeCounts } from "./finance/Finance";
 import { Scooter, serviceCount } from "./Scooter";
+import { Household } from "./Household";
+import { houseCount } from "./household";
 const routes = [
   "",
   "#/tools",
@@ -75,6 +77,8 @@ const routes = [
   "#/finance/reconcile",
   "#/finance/advisor",
   "#/vehicles/jet-sl",
+  "#/home/devices",
+  "#/home/maintenance",
 ];
 function currentPage(hash: string) {
   if (accountRoutes.includes(hash)) return 11;
@@ -107,6 +111,7 @@ function Reminders({ date }: { date: Date }) {
     ]
     : [["財務中心", "#/finance", undefined]];
   rows.push(["JET SL 到期保養", "#/vehicles/jet-sl", serviceCount]);
+  rows.push(["居家保養與保固", "#/home/maintenance", houseCount(today)]);
   const total = rows.reduce((sum, [, , count]) => sum + (count ?? 0), 0);
   return (
     <>
@@ -125,7 +130,7 @@ function Reminders({ date }: { date: Date }) {
         <Sheet title="跨中心提醒" close={() => setOpen(false)} returnFocus={trigger}>
           <div className="reminder-list">
             <p>{total ? `已同步的項目中有 ${total} 項待處理` :
-              counts && serviceCount !== undefined ? "目前沒有待處理事項" :
+              rows.every(([, , n]) => n !== undefined) ? "目前沒有待處理事項" :
               "開啟各中心同步資料後，這裡會顯示提醒。"}</p>
             {rows.map(([label, href, count]) => (
               <a key={label} href={href} onClick={() => setOpen(false)}>
@@ -190,7 +195,7 @@ function App() {
   }
   const { tools, groups, favorites } = s;
   const scooter = hash === "#/vehicles/jet-sl";
-  const finance = page >= 8 && !scooter;
+  const finance = page >= 8 && page <= 13;
   const fitness = page >= 4 && page < 8;
   const entry = tools.find((t) => t.id === "t1");
   const catalog = [...builtIns(groups, tools), ...tools.map(shortcut)];
@@ -529,6 +534,8 @@ function App() {
           <Fitness tab={page - 4} tool={entry} date={date} home={() => go(0)} />
         ) : scooter ? (
           <Scooter />
+        ) : page === 15 || page === 16 ? (
+          <Household maintenance={page === 16} date={date} />
         ) : page === 0 ? (
           <>
             <h1 className="sr-only">工具分類</h1>

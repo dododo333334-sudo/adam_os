@@ -52,7 +52,7 @@ for (const [width, height] of [
           await menu.locator(".row span.truncate").allTextContents(),
           [
             "居家維護",
-            "家電保固",
+            "家電管理",
             "智慧家庭",
             "家庭庫存",
             "證件管理",
@@ -445,6 +445,128 @@ await reminders.locator(".reminder-bell").click();
 assert.equal(await reminders.getByText("尚未同步").count(), 2);
 await reminders.close();
 console.log("Reminder badge OK");
+const home = await browser.newPage({
+  viewport: { width: 360, height: 800 },
+  reducedMotion: "reduce",
+});
+home.setDefaultTimeout(4000);
+home.on("pageerror", console.error);
+const act = (name) => home.getByRole("button", { name, exact: true }).click();
+const fill = (name, value) => home.locator('[name="' + name + '"]').fill(value);
+const homeLink = (name) =>
+  home.getByRole("link", { name, exact: true }).click();
+const now = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Taipei",
+}).format(new Date());
+await home.addInitScript(() => {
+  window.google = {
+    accounts: {
+      oauth2: {
+        initTokenClient: ({ scope, callback }) => ({
+          requestAccessToken: () =>
+            callback({ scope, access_token: "demo", expires_in: 1200 }),
+        }),
+      },
+    },
+  };
+});
+const sheet = "example-home-sheet-1234567890";
+let grid;
+await home.route("https://sheets.googleapis.com/**", async (route) => {
+  const request = route.request();
+  assert.equal(request.headers().authorization, "Bearer demo");
+  if (request.method() === "GET")
+    return route.fulfill({ json: { valueRanges: grid } });
+  if (request.url().includes(":append")) {
+    assert(request.url().includes("valueInputOption=RAW"));
+    const index = ["家電", "週期", "紀錄"].findIndex((t) =>
+      decodeURIComponent(request.url()).includes(t + "!"),
+    );
+    grid[index].values.push(...request.postDataJSON().values);
+    return route.fulfill({ json: {} });
+  }
+  grid = request
+    .postDataJSON()
+    .sheets.map((s) => ({
+      values: s.data[0].rowData.map((r) =>
+        r.values.map((v) => v.userEnteredValue.stringValue),
+      ),
+    }));
+  return route.fulfill({ json: { spreadsheetId: sheet } });
+});
+await home.goto(url);
+await act("居家管理");
+await homeLink("家電管理");
+await home.getByText("加入這層的第一台家電").first().waitFor();
+assert.equal(await home.locator(".hh-grid section").count(), 5);
+await home.screenshot({ path: "shots/house.png" });
+await act("2樓新增家電");
+assert.equal(await home.locator("select[name=floor]").inputValue(), "2樓");
+await fill("name", "測試冷氣");
+await fill("room", "客廳");
+await fill("manual", "javascript:alert(1)");
+await act("儲存");
+await home.locator(".hh [role=alert]").waitFor();
+await fill("manual", "https://example.org/manual.pdf");
+await home.getByText("購買與保固").click();
+await fill("warranty", now);
+await act("儲存");
+assert.equal(
+  await home.getByRole("link", { name: /開啟 PDF/ }).getAttribute("href"),
+  "https://example.org/manual.pdf",
+);
+await act("新增週期");
+await fill("task", "清洗濾網");
+await fill("first", "2020-01-31");
+await fill("months", "1");
+await act("儲存");
+await home.getByText(/已逾期/).waitFor();
+await home.screenshot({ path: "shots/house-detail.png", fullPage: true });
+await homeLink("首頁");
+assert.equal(await home.locator(".reminder-bell span").textContent(), "2");
+await home.locator(".reminder-bell").click();
+await home.getByRole("link", { name: /居家保養與保固/ }).click();
+await act("1樓");
+assert.equal(await home.getByText("清洗濾網").count(), 0);
+await act("2樓");
+await act("完成");
+await fill("day", "2024-01-31");
+await act("儲存");
+await home.getByText(/2024-02-29/).waitFor();
+await act("完成");
+await act("儲存");
+await home.getByText(/上次/).waitFor();
+await homeLink("首頁");
+assert.equal(await home.locator(".reminder-bell span").textContent(), "1");
+await home.reload();
+await act("居家管理");
+await homeLink("家電管理");
+await act("本機 · 連線設定");
+await act("建立 Google 試算表");
+await home.getByText("已建立並連接家電表").waitFor();
+assert.equal(grid[0].values[1][1], "2樓");
+await home.getByText("測試冷氣").click();
+await act("新增維修");
+await fill("task", "更換風扇");
+await fill("price", "500");
+await act("儲存");
+await home.getByText("更換風扇").waitFor();
+assert.equal(grid[2].values.at(-1)[3], "更換風扇");
+await act("已連線 · 更新");
+await act("鎖定雲端資料");
+await home.getByText("連線後可查看雲端家電與保養紀錄。").waitFor();
+await act("重新連線");
+await act("連線並更新");
+await home.getByText("更換風扇").waitFor();
+assert(
+  await home.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+);
+await home.setViewportSize({ width: 1280, height: 850 });
+await home.emulateMedia({ colorScheme: "dark" });
+await home.screenshot({ path: "shots/house-desktop.png" });
+await home.close();
+console.log("Household floors, PDF, reminders and Sheets OK");
+
 if (process.env.DEMO) {
   const demo = await browser.newPage();
   await demo.setContent(
