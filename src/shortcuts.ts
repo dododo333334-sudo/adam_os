@@ -20,6 +20,8 @@ const destinations = new Map([
   ["t5", [transactionRoute, "財務中心", "交易查詢 記一筆"]],
   ["t6", [accountRoutes[0], "財務中心", "帳戶管理"]],
   ["t8", [accountRoutes[1], "財務中心", "刷卡 卡費"]],
+  ["t10", ["#/home/maintenance", "居家維護", "保養 維修 保固"]],
+  ["t11", ["#/home/devices", "家電管理", "家電保固 使用說明書 樓層"]],
   ["t16", ["#/vehicles/jet-sl", "加油與保養", "機車 95 油耗 里程 JET SL 125"]],
 ]);
 
@@ -30,6 +32,7 @@ export function shortcut(t: Tool): LinkTool {
   return {
     ...t,
     path,
+    name: t.id === "t11" && t.name === "家電保固" ? "家電管理" : t.name,
     keywords: keywords + " " + center,
     description: t.description || center,
   };
