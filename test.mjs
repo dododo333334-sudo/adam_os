@@ -311,7 +311,7 @@ const oldLife = {
     blank: true,
     hidden: i === 3,
   })),
-  favorites: ["t20", "t19"],
+  favorites: ["t18", "t20", "t19"],
 };
 delete oldLife.lifeMenu;
 await lifePage.evaluate(
@@ -335,6 +335,35 @@ assert.deepEqual(
   [oldLife.tools[1], oldLife.tools[3]],
 );
 assert.equal(upgraded.tools.length, 8);
+assert.equal(upgraded.lifeMenu, 2);
+assert(!upgraded.tools.some((t) => t.id === "t18"));
+const savedWedding = { ...oldLife.tools[0], url: "https://example.org/event" };
+await lifePage.evaluate(
+  (s) => localStorage.setItem("adam-os.v1", JSON.stringify(s)),
+  {
+    ...upgraded,
+    lifeMenu: 1,
+    theme: "深色",
+    tools: [...upgraded.tools, savedWedding],
+    favorites: ["t18", ...upgraded.favorites],
+  },
+);
+await lifePage.goto(url);
+await lifePage.reload();
+await lifePage.getByRole("button", { name: "生活管理" }).click();
+await trip.waitFor();
+assert.equal(await lifePage.getByText("婚禮籌備").count(), 0);
+assert.equal(await trip.getAttribute("href"), "https://example.org/trip");
+await lifePage.keyboard.press("Escape");
+await lifePage.locator("nav button").nth(3).click();
+await lifePage.getByText("淺色", { exact: true }).click();
+const migrated = await lifePage.evaluate(() =>
+  JSON.parse(localStorage.getItem("adam-os.v1")),
+);
+assert.deepEqual(migrated, {
+  ...upgraded,
+  tools: [...upgraded.tools, { ...savedWedding, hidden: true }],
+});
 await lifePage.close();
 console.log("Life shortcuts and saved links OK");
 if (process.env.DEMO) {
