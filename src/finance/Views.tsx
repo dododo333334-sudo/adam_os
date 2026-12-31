@@ -453,21 +453,26 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
     </Card>
   );
 }
-export function Overview(
-  p: Props & { payments: Receipt[]; transactions: () => void },
-) {
-  const { s, money, go, d } = p;
-  const c = s.current;
-  const pending = p.payments.filter(
+export function financeTasks(d: Dashboard, s: Stats, payments: Receipt[]) {
+  const pending = payments.filter(
     (x) =>
       x.day.startsWith(d.month) &&
-      match(x, p.payments, d.transactions ?? []) !== "已核對",
+      match(x, payments, d.transactions ?? []) !== "已核對",
   ).length;
   const cards =
     d.month === s.now
       ? cardReminders(d.portfolio, d.accounts, undefined, d.transactions)
       : [];
   const alerts = s.alerts.length + s.suggestions.length;
+  return { pending, cards, alerts };
+}
+
+export function Overview(
+  p: Props & { payments: Receipt[]; transactions: () => void },
+) {
+  const { s, money, go, d } = p;
+  const c = s.current;
+  const { pending, cards, alerts } = financeTasks(d, s, p.payments);
   return (
     <div className="fGrid finHome">
       <div className="fStack">

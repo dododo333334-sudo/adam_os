@@ -30,7 +30,7 @@ import {
   type Mutation,
 } from "./client";
 import { metrics, monthAt } from "./metrics";
-import { Overview, Analysis, Planning, type Edit, Editor } from "./Views";
+import { financeTasks, Overview, Analysis, Planning, type Edit, Editor } from "./Views";
 import { cachedMonth, cacheWindow, clearMonths } from "./months";
 import {
   isUnlocked,
@@ -49,6 +49,15 @@ import {
   clearGoogle,
 } from "./oauth";
 import "./finance.css";
+
+// Counts only, scoped to the unlocked page session.
+export let financeCounts: {
+  day: string;
+  pending: number;
+  cards: number;
+  alerts: number;
+} | undefined;
+onLock(() => { financeCounts = undefined; });
 
 export function Finance({
   home,
@@ -225,7 +234,10 @@ export function Finance({
     saveDrafts([]);
     setPanel(undefined);
     setEdit(undefined);
-    if (mutation || refresh) clearMonths();
+    if (mutation || refresh) {
+      clearMonths();
+      financeCounts = undefined;
+    }
     const cached = cachedMonth(value);
     if (cached) {
       display(cached);
@@ -350,6 +362,12 @@ export function Finance({
     };
   }, [data, drafts]);
   const stats = useMemo(() => book && metrics(book), [book]);
+  useEffect(() => {
+    if (!book || !stats || book.month !== stats.now || !isUnlocked()) return;
+    const { pending, cards, alerts } = financeTasks(book, stats, payments);
+    const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" }).format(new Date());
+    financeCounts = { day, pending, cards: cards.length, alerts };
+  }, [book, stats, payments]);
   const analysis = useMemo(
     () =>
       book && book.transactions && payments.length

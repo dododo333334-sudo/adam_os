@@ -130,7 +130,7 @@ const tool = group.extend({
 const stored = z
   .object({
     version: z.literal(1),
-    lifeMenu: z.literal([1, 2]).optional(),
+    lifeMenu: z.literal([1, 2, 3]).optional(),
     theme: z.enum(["系統", "淺色", "深色"]),
     groups: z.array(group),
     tools: z.array(tool),
@@ -254,7 +254,42 @@ function retireWedding(state: State): State {
   };
 }
 
-export const schema = stored.transform(upgradeLife).transform(retireWedding);
+function mergeLife(state: State): State {
+  if (state.lifeMenu !== 2) return state;
+  const life = state.groups.find((g) => g.id === "g4");
+  if (life?.name !== "生活管理") return state;
+  // A custom backup may have removed the original household category.
+  const home = state.groups.find((g) => g.id === "g2") ??
+    state.groups.find((g) => g.name === "居家管理") ??
+    { ...life, name: "居家管理", icon: icons.indexOf(House) };
+  const groups = home.id === life.id
+    ? state.groups.map((g) => g === life ? home : g)
+    : state.groups.filter((g) => g !== life);
+  const tools: Tool[] = [];
+  const removed = new Set<string>();
+  for (const tool of state.tools) {
+    if (tool.cat !== life.id) {
+      tools.push(tool);
+      continue;
+    }
+    const obsolete = lifeItems.some(([id, name]) =>
+      id !== "life-documents" && tool.name === name &&
+      (tool.id === id || tool.id.startsWith(id + "-")),
+    );
+    if (obsolete && !tool.url && !tool.description) {
+      removed.add(tool.id);
+      continue;
+    }
+    tools.push({ ...tool, cat: home.id, hidden: obsolete || tool.hidden });
+    if (obsolete) removed.add(tool.id);
+  }
+  return {
+    ...state, lifeMenu: 3, groups, tools,
+    favorites: state.favorites.filter((id) => !removed.has(id)),
+  };
+}
+
+export const schema = stored.transform(upgradeLife).transform(retireWedding).transform(mergeLife);
 export const initial = schema.parse(legacy);
 export const key = "adam-os.v1";
 export function read() {

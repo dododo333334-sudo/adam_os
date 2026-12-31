@@ -8,10 +8,12 @@ const prefix = "https://docs.google.com/spreadsheets/d/";
 const pausedKey = storageKey + ".paused";
 // A live grant belongs only to this tab and this sheet. Never persist tokens.
 let reader: { id: string; token: string; expires: number } | undefined;
+export let serviceCount: number | undefined;
 let forgetTimer = 0;
 function forgetReader() {
   clearTimeout(forgetTimer);
   reader = undefined;
+  serviceCount = undefined;
 }
 function canResume() {
   try {
@@ -196,6 +198,9 @@ export function Scooter() {
         } catch {
           /* Private browsing can disable storage. */
         }
+        serviceCount = next.current
+          ? next.pending.filter((job) => job.goal <= next.current).length
+          : undefined;
         setData(next);
         setStatus("");
       }
