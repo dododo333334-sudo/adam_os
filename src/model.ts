@@ -37,6 +37,11 @@ import {
   Camera,
   Folder,
   Star,
+  ListChecks,
+  Repeat2,
+  IdCard,
+  CalendarHeart,
+  BellRing,
 } from "lucide-react";
 export const icons = [
   HeartPulse,
@@ -75,6 +80,11 @@ export const icons = [
   Camera,
   Folder,
   Star,
+  ListChecks,
+  Repeat2,
+  IdCard,
+  CalendarHeart,
+  BellRing,
 ];
 export const colors = [
   "#ed5471",
@@ -117,9 +127,10 @@ const tool = group.extend({
   hidden: z.boolean(),
   blank: z.boolean(),
 });
-export const schema = z
+const stored = z
   .object({
     version: z.literal(1),
+    lifeMenu: z.literal(1).optional(),
     theme: z.enum(["系統", "淺色", "深色"]),
     groups: z.array(group),
     tools: z.array(tool),
@@ -135,10 +146,10 @@ export const schema = z
       tools.every((t) => groups.some((g) => g.id === t.cat))
     );
   });
-export type State = z.infer<typeof schema>;
+export type State = z.infer<typeof stored>;
 export type Group = z.infer<typeof group>;
 export type Tool = z.infer<typeof tool>;
-export const initial: State = {
+const legacy: State = {
   version: 1,
   theme: "系統",
   groups: [],
@@ -157,9 +168,9 @@ let icon = 0;
 ].forEach((row, color) => {
   const [name, ...names] = row.split("|"),
     cat = "g" + color;
-  initial.groups.push({ id: cat, name, color, icon: icon++ });
+  legacy.groups.push({ id: cat, name, color, icon: icon++ });
   names.forEach((name) =>
-    initial.tools.push({
+    legacy.tools.push({
       id: "t" + icon,
       name,
       color: icon === 7 ? 3 : icon === 15 ? 2 : color,
@@ -172,6 +183,61 @@ let icon = 0;
     }),
   );
 });
+// Keep the original tool IDs and icon indices stable for other categories.
+const lifeItems = [
+  ["life-today", "今日行程", Calendar],
+  ["life-tasks", "待辦事項", ListChecks],
+  ["life-repeat", "週期性提醒", Repeat2],
+  ["life-documents", "證件管理", IdCard],
+  ["life-events", "重大事件", CalendarHeart],
+  ["life-alerts", "跨中心提醒", BellRing],
+] as const;
+
+function upgradeLife(state: State): State {
+  const group = state.groups.find((g) => g.id === "g4");
+  if (state.lifeMenu || group?.name !== "生活管理") return state;
+  const tools = state.tools.filter((t) => {
+    // Keep custom links, edits, and manually starred tools.
+    if (
+      t.cat !== group.id ||
+      t.id === "t19" ||
+      (t.id !== "t20" && state.favorites.includes(t.id))
+    )
+      return true;
+    const old = legacy.tools.find((v) => v.id === t.id && v.cat === group.id);
+    return (
+      !old || (Object.keys(old) as (keyof Tool)[]).some((k) => old[k] !== t[k])
+    );
+  });
+  const ids = new Set([...state.groups, ...tools].map((t) => t.id));
+  const additions: Tool[] = [];
+  for (const [id, name, icon] of lifeItems) {
+    if (tools.some((t) => t.cat === group.id && t.name === name)) continue;
+    let next: string = id;
+    for (let i = 1; ids.has(next); i++) next = id + "-" + i;
+    additions.push({
+      id: next,
+      name,
+      icon: icons.indexOf(icon),
+      color: group.color,
+      cat: group.id,
+      description: "",
+      url: "",
+      blank: true,
+      hidden: false,
+    });
+  }
+  const at = tools.findIndex((t) => t.cat === group.id);
+  tools.splice(at < 0 ? tools.length : at, 0, ...additions);
+  const today = tools.find((t) => t.cat === group.id && t.name === "今日行程")!;
+  const favorites = state.favorites.map((id) =>
+    id === "t20" && !ids.has(id) ? today.id : id,
+  );
+  return { ...state, lifeMenu: 1, tools, favorites: [...new Set(favorites)] };
+}
+
+export const schema = stored.transform(upgradeLife);
+export const initial = schema.parse(legacy);
 export const key = "adam-os.v1";
 export function read() {
   try {
