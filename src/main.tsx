@@ -10,10 +10,12 @@ import {
   useEffect,
   useRef,
   useLayoutEffect,
+  useSyncExternalStore,
   type CSSProperties,
 } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Bell,
   House,
   ChartPie,
   Wallet,
@@ -54,8 +56,9 @@ import { Editor } from "./Editor";
 import { Sheet, Sort, Button } from "./ui";
 import "./style.css";
 import { Fitness, fitnessTabs, fitnessIcons } from "./Fitness";
-import { Finance } from "./finance/Finance";
-import { Scooter } from "./Scooter";
+import { onLock } from "./finance/session";
+import { Finance, financeCounts } from "./finance/Finance";
+import { Scooter, serviceCount } from "./Scooter";
 const routes = [
   "",
   "#/tools",
@@ -90,6 +93,55 @@ function Badge({ x }: { x: Group }) {
     </span>
   );
 }
+function Reminders({ date }: { date: Date }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const finance = useSyncExternalStore(onLock, () => financeCounts);
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" }).format(date);
+  const counts = finance?.day === today ? finance : undefined;
+  const rows: [string, string, number | undefined][] = counts
+    ? [
+      ["待核對付款", "#/finance/reconcile", counts.pending],
+      ["信用卡提醒", "#/finance/accounts/cards", counts.cards],
+      ["消費提醒", "#/finance", counts.alerts],
+    ]
+    : [["財務中心", "#/finance", undefined]];
+  rows.push(["JET SL 到期保養", "#/vehicles/jet-sl", serviceCount]);
+  const total = rows.reduce((sum, [, , count]) => sum + (count ?? 0), 0);
+  return (
+    <>
+      <button
+        ref={trigger}
+        className="reminder-bell"
+        aria-label={total ? `跨中心提醒，${total} 項待處理` : "跨中心提醒"}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+      >
+        <Bell />
+        {total > 0 && <span aria-hidden="true">{total > 99 ? "99+" : total}</span>}
+      </button>
+      {open && (
+        <Sheet title="跨中心提醒" close={() => setOpen(false)} returnFocus={trigger}>
+          <div className="reminder-list">
+            <p>{total ? `已同步的項目中有 ${total} 項待處理` :
+              counts && serviceCount !== undefined ? "目前沒有待處理事項" :
+              "開啟各中心同步資料後，這裡會顯示提醒。"}</p>
+            {rows.map(([label, href, count]) => (
+              <a key={label} href={href} onClick={() => setOpen(false)}>
+                {label}
+                <span>{count === undefined ? "尚未同步" : count ? count + " 項" : "無待辦"}</span>
+                <ChevronRight size={18} />
+              </a>
+            ))}
+            <p>依本次開啟各中心時讀取的資料統計。財務只計本月，鎖定後隱藏。</p>
+          </div>
+        </Sheet>
+      )}
+    </>
+  );
+}
+
 function App() {
   const [s, set] = useState(read),
     [hash, setHash] = useState(location.hash),
@@ -441,6 +493,7 @@ function App() {
             })}
           </nav>
           <div className="flex items-center gap-4">
+            {page === 0 && <Reminders date={date} />}
             <button
               aria-label="切換主題"
               onClick={() => save({ theme: dark ? "淺色" : "深色" })}

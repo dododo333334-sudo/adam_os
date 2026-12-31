@@ -753,3 +753,43 @@ input[hidden] {
     min-height: 80px;
   }
 }
+@media (min-width: 1081px) {
+  .folders:has(> .folder:nth-child(6):last-child) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.reminder-bell {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+}
+.reminder-bell span {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: 99px;
+  color: white;
+  background: #c5223e;
+  box-shadow: 0 0 0 2px var(--card);
+  font: 700 12px/20px system-ui;
+}
+.reminder-list a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 54px;
+  border-bottom: 1px solid var(--line);
+}
+.reminder-list a span {
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 600;
+}
+.reminder-list p {
+  margin: 14px 0;
+  font-size: 14px;
+  color: var(--sub);
+}
