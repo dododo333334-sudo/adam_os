@@ -57,7 +57,12 @@ export let financeCounts: {
   cards: number;
   alerts: number;
 } | undefined;
-onLock(() => { financeCounts = undefined; });
+// Read receipts belong to this unlocked session, never browser storage.
+const readAlerts = new Set<string>();
+onLock(() => {
+  financeCounts = undefined;
+  readAlerts.clear();
+});
 
 export function Finance({
   home,
@@ -363,12 +368,25 @@ export function Finance({
     };
   }, [data, drafts]);
   const stats = useMemo(() => book && metrics(book), [book]);
+  const alertKeys = useMemo(() => stats ? [
+    ...stats.alerts.map((msg) => JSON.stringify([stats.config.month, "alert", msg])),
+    ...stats.suggestions.map((x) => JSON.stringify([stats.config.month, "fixed", x.category, x.item])),
+  ] : [], [stats]);
+  const [, updateAlerts] = useState(0);
+  const unread = alertKeys.filter((key) => !readAlerts.has(key));
+  function markAlertsRead() {
+    if (!unread.length || !isUnlocked()) return;
+    for (const key of unread) readAlerts.add(key);
+    if (book && book.month === stats?.now && financeCounts)
+      financeCounts = { ...financeCounts, alerts: 0 };
+    updateAlerts((n) => n + 1);
+  }
   useEffect(() => {
     if (!book || !stats || book.month !== stats.now || !isUnlocked()) return;
-    const { pending, cards, alerts } = financeTasks(book, stats, payments);
+    const { pending, cards } = financeTasks(book, stats, payments);
     const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" }).format(new Date());
-    financeCounts = { day, pending, cards: cards.length, alerts };
-  }, [book, stats, payments]);
+    financeCounts = { day, pending, cards: cards.length, alerts: unread.length };
+  }, [book, stats, payments, unread.length]);
   const analysis = useMemo(
     () =>
       book && book.transactions && payments.length
@@ -494,6 +512,10 @@ export function Finance({
           ) : null}
           {tab === 0 ? (
             <Overview
+              key={sub}
+              showAlerts={sub === 1 && book?.month === stats?.now}
+              unread={unread.length}
+              onRead={markAlertsRead}
               {...props}
               payments={payments}
               transactions={() => go(1, 1)}

@@ -80,8 +80,10 @@ const routes = [
   "#/home/devices",
   "#/home/maintenance",
 ];
+const spendingRoute = "#/finance/alerts";
 function currentPage(hash: string) {
   if (accountRoutes.includes(hash)) return 11;
+  if (hash === spendingRoute) return 8;
   if (hash === transactionRoute) return 9;
   return Math.max(0, routes.indexOf(hash));
 }
@@ -107,7 +109,7 @@ function Reminders({ date }: { date: Date }) {
     ? [
       ["待核對付款", "#/finance/reconcile", counts.pending],
       ["信用卡提醒", "#/finance/accounts/cards", counts.cards],
-      ["消費提醒", "#/finance", counts.alerts],
+      ["消費提醒", spendingRoute, counts.alerts],
     ]
     : [["財務中心", "#/finance", undefined]];
   rows.push(["JET SL 到期保養", "#/vehicles/jet-sl", serviceCount]);
@@ -523,7 +525,7 @@ function App() {
           <Finance
             tab={page - 8}
             sub={
-              hash === transactionRoute
+              hash === transactionRoute || hash === spendingRoute
                 ? 1
                 : Math.max(0, accountRoutes.indexOf(hash))
             }
