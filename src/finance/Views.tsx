@@ -399,13 +399,14 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
     >
       <div className="bar mt-2">
         <strong className="fBig">
+          {pendingBase !== null && "額度 "}
           {t.left === null
             ? money(t.amount ?? pendingBase)
             : money(Math.abs(t.left))}
         </strong>
         <b>
           {pendingBase !== null
-            ? "未含出勤加額"
+            ? null
             : !full &&
                 t.perDay !== null &&
                 d.month === s.now &&
@@ -425,14 +426,12 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
         <small>
           已用 {t.used === null && t.pending.length ? "待確認" : money(t.used)}
         </small>
-        <small>
-          {pendingBase !== null ? "暫計額度" : "額度"}{" "}
-          <span>{money(t.amount ?? pendingBase)}</span>
-        </small>
+        {pendingBase === null && (
+          <small>
+            額度 <span>{money(t.amount)}</span>
+          </small>
+        )}
       </div>
-      {pendingBase !== null && (
-        <small>出勤天數待確認，已套用基本額與調整。</small>
-      )}
       {t.pending.length > 0 && (
         <small>另有 {t.pending.length} 筆待確認，尚未計入已用金額。</small>
       )}
@@ -1064,7 +1063,7 @@ export function Planning(p: Props) {
                   <b>{name}</b>
                   <span>
                     {pendingBase !== null
-                      ? "未含出勤加額"
+                      ? null
                       : cap
                         ? percent(t.rate)
                         : "未設定"}
@@ -1102,9 +1101,10 @@ export function Planning(p: Props) {
                 </div>
                 {cap && (
                   <small>
-                    {pendingBase !== null ? "暫計額度" : "額度"}{" "}
-                    {money(t.amount ?? pendingBase)} · 本月調整{" "}
-                    {money(cap.adjustment)}
+                    額度 {money(t.amount ?? pendingBase)}
+                    {pendingBase === null && (
+                      <> · 本月調整 {money(cap.adjustment)}</>
+                    )}
                   </small>
                 )}
                 {items.length > 0 && (
@@ -1138,7 +1138,6 @@ export function Planning(p: Props) {
                         ? "待確認"
                         : money(b.used)}{" "}
                       / {money(b.amount ?? pendingBase)}
-                      {pendingBase !== null && "（未含出勤加額）"}
                     </small>
                     <b>{percent(b.rate)}</b>
                   </div>
