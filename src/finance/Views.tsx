@@ -1,6 +1,6 @@
 import { match, type Receipt } from "./review";
 import { editable } from "./client";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -482,11 +482,28 @@ export function financeTasks(d: Dashboard, s: Stats, payments: Receipt[]) {
 }
 
 export function Overview(
-  p: Props & { payments: Receipt[]; transactions: () => void },
+  p: Props & {
+    payments: Receipt[];
+    transactions: () => void;
+    showAlerts: boolean;
+    unread: number;
+    onRead: () => void;
+  },
 ) {
   const { s, money, go, d } = p;
   const c = s.current;
+  const panel = useRef<HTMLDetailsElement>(null);
+  const [expanded, setExpanded] = useState(p.showAlerts);
+  useEffect(() => {
+    if (!p.showAlerts || !panel.current) return;
+    panel.current.scrollIntoView({ block: "center" });
+    panel.current.querySelector("summary")?.focus({ preventScroll: true });
+  }, [p.showAlerts]);
+  useEffect(() => {
+    if (expanded && !p.hidden && p.unread) p.onRead();
+  }, [expanded, p.hidden, p.unread, p.onRead]);
   const { pending, cards, alerts } = financeTasks(d, s, p.payments);
+  const showPanel = expanded || p.showAlerts || p.unread > 0;
   return (
     <div className="fGrid finHome">
       <div className="fStack">
@@ -522,7 +539,7 @@ export function Overview(
         </Fold>
       </div>
       <div className="fStack">
-        {(pending > 0 || cards.length > 0 || alerts > 0) && (
+        {(pending > 0 || cards.length > 0 || showPanel) && (
           <section className="panel finTasks">
             <h2>
               <Bell />
@@ -540,10 +557,14 @@ export function Overview(
                 <ChevronRight />
               </button>
             )}
-            {alerts > 0 && (
-              <details>
+            {showPanel && (
+              <details
+                ref={panel}
+                open={expanded}
+                onToggle={(event) => setExpanded(event.currentTarget.open)}
+              >
                 <summary>
-                  消費提醒<b>{alerts} 項</b>
+                  消費提醒<b>{p.unread ? p.unread + " 項" : alerts ? "已讀" : "無提醒"}</b>
                   <ChevronRight size={18} />
                 </summary>
                 {s.alerts.map((msg) => (
