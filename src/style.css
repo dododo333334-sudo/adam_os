@@ -754,8 +754,19 @@ input[hidden] {
   }
 }
 @media (min-width: 1081px) {
+  .folders:has(> .folder:nth-child(7):last-child),
   .folders:has(> .folder:nth-child(6):last-child) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .folder:nth-child(7):last-child {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: start;
+    min-height: 92px;
+    gap: 16px;
+  }
+  .folder:nth-child(7):last-child > svg {
+    margin-left: auto;
   }
 }
 .reminder-bell {

@@ -4,6 +4,7 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME || "/usr/bin/chromium",
 });
 const url = "http://localhost:3000/adam_os/";
+const japanURL = "https://dododo333334-sudo.github.io/japan-travel/";
 for (const [width, height] of [
   [360, 800],
   [390, 844],
@@ -33,7 +34,7 @@ for (const [width, height] of [
         ),
       );
       if (i === 0) {
-        assert.equal(await p.locator(".folder").count(), 6);
+        assert.equal(await p.locator(".folder").count(), 7);
         assert.equal(await p.locator("main .row,main .quick").count(), 0);
         assert.equal(await p.getByText("生活管理").count(), 0);
         const bell = p.getByRole("button", { name: "跨中心提醒" });
@@ -47,7 +48,7 @@ for (const [width, height] of [
         await life.focus();
         await p.keyboard.press("Enter");
         const menu = p.getByRole("dialog", { name: "居家管理" });
-        await menu.getByText("蜜月旅費").waitFor();
+        await menu.getByText("證件管理").waitFor();
         assert.deepEqual(
           await menu.locator(".row span.truncate").allTextContents(),
           [
@@ -56,7 +57,6 @@ for (const [width, height] of [
             "智慧家庭",
             "家庭庫存",
             "證件管理",
-            "蜜月旅費",
           ],
         );
         assert(
@@ -71,6 +71,22 @@ for (const [width, height] of [
         );
         await p.keyboard.press("Escape");
         await menu.waitFor({ state: "hidden" });
+        const travel = p.getByRole("button", { name: "旅行管理" });
+        await travel.focus();
+        await p.keyboard.press("Enter");
+        const guides = p.getByRole("dialog", { name: "旅行管理" });
+        await guides.waitFor();
+        const japan = guides.getByRole("link", { name: "日本旅行手冊" });
+        assert.equal(await japan.getAttribute("href"), japanURL);
+        assert.equal(await japan.getAttribute("target"), "_blank");
+        assert.equal(await guides.getByText("蜜月旅費").count(), 1);
+        assert(await guides.locator(".row").evaluateAll((rows) =>
+          rows.length === 2 && rows.every((r) => r.clientHeight >= 44 && r.scrollWidth <= r.clientWidth),
+        ));
+        if (width === 390 || width === 1440)
+          await p.screenshot({ path: "shots/travel-" + width + "-" + colorScheme + ".png" });
+        await p.keyboard.press("Escape");
+        await p.waitForFunction(() => document.activeElement?.textContent === "旅行管理");
         const health = p.getByRole("button", { name: "健康管理" });
         await health.click();
         const dialog = p.getByRole("dialog", { name: "健康管理" });
@@ -187,14 +203,14 @@ await p.getByRole("dialog").getByText("測試分類").click();
 await click("刪除");
 await p.getByLabel("關閉").click();
 const before = await state();
-assert.equal(before.groups.length, 6);
-assert.equal(before.tools.length, 22);
+assert.equal(before.groups.length, 7);
+assert.equal(before.tools.length, 23);
 assert.equal(before.favorites.length, 5);
 const download = p.waitForEvent("download");
 await click("匯出 JSON 備份");
 const path = await (await download).path();
 await click("還原預設設定");
-assert.equal((await state()).tools.length, 21);
+assert.equal((await state()).tools.length, 22);
 await p.locator("#file").setInputFiles(path);
 await p.waitForFunction(() =>
   document.documentElement.classList.contains("dark"),
@@ -248,6 +264,8 @@ shortcuts.setDefaultTimeout(6000);
 await shortcuts.goto(url + "#/search");
 const queryBox = shortcuts.getByRole("searchbox");
 for (const [term, href] of [
+  ["名古屋", japanURL],
+  ["京都", japanURL],
   ["身體健康", "#/fitness/body"],
   ["健身紀錄", "#/fitness"],
   ["個人記帳", "#/finance/analysis/transactions"],
@@ -324,12 +342,13 @@ const oldLife = {
   favorites: ["t18", "t20", "t19"],
 };
 delete oldLife.lifeMenu;
+delete oldLife.travelMenu;
 await lifePage.evaluate(
   (s) => localStorage.setItem("adam-os.v1", JSON.stringify(s)),
   oldLife,
 );
 await lifePage.reload();
-await lifePage.getByRole("button", { name: "居家管理" }).click();
+await lifePage.getByRole("button", { name: "旅行管理" }).click();
 const trip = lifePage.getByRole("link", { name: "蜜月旅費" });
 assert.equal(await trip.getAttribute("href"), "https://example.org/trip");
 assert.equal(await trip.getAttribute("target"), "_blank");
@@ -342,9 +361,9 @@ const upgraded = await lifePage.evaluate(() =>
 assert.deepEqual(upgraded.favorites, ["t19"]);
 assert.deepEqual(
   upgraded.tools.filter((t) => t.id === "t21" || t.id === "t19"),
-  [oldLife.tools[1], oldLife.tools[3]].map((t) => ({ ...t, cat: "g2" })),
+  [{ ...oldLife.tools[1], cat: "travel" }, { ...oldLife.tools[3], cat: "g2" }],
 );
-assert.equal(upgraded.tools.length, 3);
+assert.equal(upgraded.tools.length, 4);
 assert.equal(upgraded.lifeMenu, 3);
 assert(!upgraded.tools.some((t) => t.id === "t18"));
 const savedWedding = { ...oldLife.tools[0], url: "https://example.org/event" };
@@ -352,7 +371,7 @@ await lifePage.evaluate(
   (s) => localStorage.setItem("adam-os.v1", JSON.stringify(s)),
   {
     ...upgraded,
-    groups: oldLife.groups,
+    groups: [...upgraded.groups, oldLife.groups[1]],
     lifeMenu: 1,
     theme: "深色",
     tools: [...upgraded.tools, savedWedding],
@@ -361,7 +380,7 @@ await lifePage.evaluate(
 );
 await lifePage.goto(url);
 await lifePage.reload();
-await lifePage.getByRole("button", { name: "居家管理" }).click();
+await lifePage.getByRole("button", { name: "旅行管理" }).click();
 await trip.waitFor();
 assert.equal(await lifePage.getByText("婚禮籌備").count(), 0);
 assert.equal(await trip.getAttribute("href"), "https://example.org/trip");
@@ -380,8 +399,9 @@ const oldMenu = {
   ...upgraded,
   groups: oldLife.groups,
   lifeMenu: 2,
+  travelMenu: undefined,
   tools: [
-    ...upgraded.tools.map((t) => ({ ...t, cat: "g4" })),
+    ...upgraded.tools.filter((t) => t.url !== japanURL).map((t) => ({ ...t, cat: "g4" })),
     { ...oldLife.tools[0], id: "life-today", name: "今日行程" },
     { ...oldLife.tools[0], id: "life-alerts", name: "跨中心提醒" },
     { ...oldLife.tools[0], id: "my-tool", name: "自訂工具" },
@@ -395,14 +415,48 @@ await lifePage.goto(url);
 await lifePage.reload();
 await lifePage.getByRole("button", { name: "居家管理" }).click();
 await lifePage.getByText("自訂工具").waitFor();
+assert.equal(await lifePage.getByText("今日行程").count(), 0);
+assert.equal(await trip.count(), 0);
+await lifePage.keyboard.press("Escape");
+await lifePage.getByRole("button", { name: "旅行管理" }).click();
 assert.equal(await trip.getAttribute("href"), "https://example.org/trip");
 assert.equal(await lifePage.getByText("今日行程").count(), 0);
 await lifePage.keyboard.press("Escape");
 await lifePage.getByLabel("切換主題").click();
 const restored = await lifePage.evaluate(() => JSON.parse(localStorage.getItem("adam-os.v1")));
 assert.deepEqual(restored.favorites, ["life-documents", "t19"]);
-assert.equal(restored.groups.length, 1);
-assert(restored.tools.every((t) => t.cat === "g2"));
+assert.equal(restored.groups.length, 2);
+assert.equal(restored.tools.find((t) => t.id === "my-tool").cat, "g2");
+assert.equal(restored.tools.find((t) => t.id === "t19").cat, "travel");
+assert.equal(restored.tools.filter((t) => t.url === japanURL).length, 1);
+// Current household backups may have a saved private URL and a custom travel group.
+const custom = {
+  ...restored,
+  travelMenu: undefined,
+  groups: [...restored.groups.filter(g => g.id !== "travel"),
+    {id: "my-trips", name: "旅行管理", color: 3, icon: 19}],
+  tools: restored.tools.map(t => t.id === "t19"
+    ? {...t, cat: "g2", blank: false}
+    : t.url === japanURL ? {...t, cat:"my-trips", id:"existing-guide"} : t),
+  favorites: ["existing-guide", "t19"],
+};
+await lifePage.evaluate(
+  (s) => localStorage.setItem("adam-os.v1", JSON.stringify(s)), custom,
+);
+await lifePage.reload();
+await lifePage.getByRole("button", { name: "旅行管理" }).click();
+assert.equal(await trip.getAttribute("target"), "_self");
+assert.equal(await trip.getAttribute("href"), "https://example.org/trip");
+assert.equal(await lifePage.locator('a[href="' + japanURL + '"]').count(), 1);
+await lifePage.keyboard.press("Escape");
+await lifePage.getByLabel("切換主題").click();
+await lifePage.reload();
+const savedTravel = await lifePage.evaluate(() => JSON.parse(localStorage.getItem("adam-os.v1")));
+assert.deepEqual(savedTravel.groups, custom.groups);
+assert.deepEqual(savedTravel.favorites, custom.favorites);
+assert.deepEqual(savedTravel.tools, custom.tools.map(t =>
+  t.id === "t19" ? {...t, cat: "my-trips"} : t,
+));
 await lifePage.close();
 console.log("Life shortcuts and saved links OK");
 const reminders = await browser.newPage({ viewport: { width: 360, height: 800 } });

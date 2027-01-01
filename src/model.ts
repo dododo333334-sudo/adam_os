@@ -130,6 +130,7 @@ const tool = group.extend({
 const stored = z
   .object({
     version: z.literal(1),
+    travelMenu: z.literal(1).optional(),
     lifeMenu: z.literal([1, 2, 3]).optional(),
     theme: z.enum(["系統", "淺色", "深色"]),
     groups: z.array(group),
@@ -289,7 +290,59 @@ function mergeLife(state: State): State {
   };
 }
 
-export const schema = stored.transform(upgradeLife).transform(retireWedding).transform(mergeLife);
+const japanGuide = "https://dododo333334-sudo.github.io/japan-travel/";
+
+function addTravel(state: State): State {
+  if (state.travelMenu) return state;
+  const ids = new Set([...state.groups, ...state.tools].map((x) => x.id));
+  function unused(base: string) {
+    let id = base;
+    for (let i = 1; ids.has(id); i++) id = base + "-" + i;
+    return id;
+  }
+  const existing = state.groups.find((g) => g.name === "旅行管理");
+  const travel = existing ?? {
+    id: unused("travel"),
+    name: "旅行管理",
+    icon: icons.indexOf(Plane),
+    color: 4,
+  };
+  // Keep device-specific links, favorite IDs and visibility when moving tools.
+  const honeymoon = state.tools.find((t) => t.id === "t19" && t.name === "蜜月旅費")
+    ?? state.tools.find((t) => t.name === "蜜月旅費");
+  const guide = state.tools.find(
+    (t) => t.url === japanGuide || t.url === japanGuide.slice(0, -1),
+  );
+  const tools = state.tools.map((t) =>
+    t === honeymoon || t === guide ? { ...t, cat: travel.id } : t,
+  );
+  if (!guide) {
+    const at = tools.findIndex((t) => t.id === honeymoon?.id);
+    tools.splice(at < 0 ? tools.length : at, 0, {
+      id: unused("japan-travel"),
+      name: "日本旅行手冊",
+      cat: travel.id,
+      icon: icons.indexOf(Map),
+      color: travel.color,
+      url: japanGuide,
+      blank: true,
+      hidden: false,
+      description: "名古屋、高山、上高地、京都、大阪 · 行程與旅費",
+    });
+  }
+  return {
+    ...state,
+    travelMenu: 1,
+    groups: existing ? state.groups : [...state.groups, travel],
+    tools,
+  };
+}
+
+export const schema = stored
+  .transform(upgradeLife)
+  .transform(retireWedding)
+  .transform(mergeLife)
+  .transform(addTravel);
 export const initial = schema.parse(legacy);
 export const key = "adam-os.v1";
 export function read() {
