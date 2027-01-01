@@ -349,10 +349,17 @@ function Goals({ p, full = false }: { p: Props; full?: boolean }) {
     </Card>
   );
 }
+// Show the saved allowance without reporting unknown attendance as zero.
+function allowance(cap: Cap | undefined, result: ReturnType<typeof budget>) {
+  if (!cap || result.amount !== null || !cap.daily) return null;
+  return cap.base + cap.adjustment + result.delta;
+}
+
 function Summary({ p, full = false }: { p: Props; full?: boolean }) {
   const { s, money, hidden, edit, go, d } = p;
   const { total: t, config } = s;
   const cap = config.limits.find((l) => !l.category);
+  const pendingBase = allowance(cap, t);
   return (
     <Card
       icon={<Wallet />}
@@ -392,21 +399,25 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
     >
       <div className="bar mt-2">
         <strong className="fBig">
-          {t.left === null ? money(t.amount) : money(Math.abs(t.left))}
+          {t.left === null
+            ? money(t.amount ?? pendingBase)
+            : money(Math.abs(t.left))}
         </strong>
         <b>
-          {!full &&
-          t.perDay !== null &&
-          d.month === s.now &&
-          t.left !== null &&
-          t.left >= 0
-            ? "每天 " + money(t.perDay)
-            : (full
-                ? (t.left === null ? "額度" : t.left < 0 ? "超支" : "剩餘") +
-                  " · "
-                : "") +
-              (t.pending.length ? "已確認 " : "已用 ") +
-              percent(t.rate)}
+          {pendingBase !== null
+            ? "未含出勤加額"
+            : !full &&
+                t.perDay !== null &&
+                d.month === s.now &&
+                t.left !== null &&
+                t.left >= 0
+              ? "每天 " + money(t.perDay)
+              : (full
+                  ? (t.left === null ? "額度" : t.left < 0 ? "超支" : "剩餘") +
+                    " · "
+                  : "") +
+                (t.pending.length ? "已確認 " : "已用 ") +
+                percent(t.rate)}
         </b>
       </div>
       <Meter rate={t.rate} />
@@ -415,9 +426,13 @@ function Summary({ p, full = false }: { p: Props; full?: boolean }) {
           已用 {t.used === null && t.pending.length ? "待確認" : money(t.used)}
         </small>
         <small>
-          額度 <span>{money(t.amount)}</span>
+          {pendingBase !== null ? "暫計額度" : "額度"}{" "}
+          <span>{money(t.amount ?? pendingBase)}</span>
         </small>
       </div>
+      {pendingBase !== null && (
+        <small>出勤天數待確認，已套用基本額與調整。</small>
+      )}
       {t.pending.length > 0 && (
         <small>另有 {t.pending.length} 筆待確認，尚未計入已用金額。</small>
       )}
@@ -1042,11 +1057,18 @@ export function Planning(p: Props) {
           )}
           {s.categories.map((group, i) => {
             const { name, cap, t, items } = group;
+            const pendingBase = allowance(cap, t);
             return (
               <div key={name} className="fBlock">
                 <div className="bar">
                   <b>{name}</b>
-                  <span>{cap ? percent(t.rate) : "未設定"}</span>
+                  <span>
+                    {pendingBase !== null
+                      ? "未含出勤加額"
+                      : cap
+                        ? percent(t.rate)
+                        : "未設定"}
+                  </span>
                   <button
                     aria-label={"編輯" + name}
                     hidden={!editable}
@@ -1069,7 +1091,8 @@ export function Planning(p: Props) {
                   {t.pending.length > 0 ? (
                     <small>{t.pending.length} 筆待確認</small>
                   ) : (
-                    cap && (
+                    cap &&
+                    pendingBase === null && (
                       <small>
                         {t.left !== null && t.left < 0 ? "超支" : "剩餘"}{" "}
                         {money(t.left === null ? null : Math.abs(t.left))}
@@ -1079,7 +1102,9 @@ export function Planning(p: Props) {
                 </div>
                 {cap && (
                   <small>
-                    額度 {money(t.amount)} · 本月調整 {money(cap.adjustment)}
+                    {pendingBase !== null ? "暫計額度" : "額度"}{" "}
+                    {money(t.amount ?? pendingBase)} · 本月調整{" "}
+                    {money(cap.adjustment)}
                   </small>
                 )}
                 {items.length > 0 && (
@@ -1100,10 +1125,9 @@ export function Planning(p: Props) {
           <Card title="歷史預算比較" icon={<CalendarDays />}>
             <small>月份 · 已用 / 額度 · 使用率</small>
             {d.months.map((m, i) => {
-              const b = budget(
-                m.limits.find((l) => !l.category),
-                s.history[i].rows,
-              );
+              const cap = m.limits.find((l) => !l.category);
+              const b = budget(cap, s.history[i].rows);
+              const pendingBase = allowance(cap, b);
               return (
                 <div key={m.month} className="fBlock">
                   <div className="bar">
@@ -1113,7 +1137,8 @@ export function Planning(p: Props) {
                       {b.pending.length && b.used === null
                         ? "待確認"
                         : money(b.used)}{" "}
-                      / {money(b.amount)}
+                      / {money(b.amount ?? pendingBase)}
+                      {pendingBase !== null && "（未含出勤加額）"}
                     </small>
                     <b>{percent(b.rate)}</b>
                   </div>

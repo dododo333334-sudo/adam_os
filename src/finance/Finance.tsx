@@ -220,7 +220,8 @@ export function Finance({
     rememberResume(true);
     show(reply);
     set(
-      reply.months[0].days !== null ||
+      reply.months[0].limits.length > 0 ||
+        reply.months[0].days !== null ||
         reply.transactions?.some((t) => t.day.startsWith(reply.month)) ||
         reply.assets?.some((t) => t.month === reply.month)
         ? "已連線"
