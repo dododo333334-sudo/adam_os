@@ -1062,11 +1062,11 @@ export function Planning(p: Props) {
                 <div className="bar">
                   <b>{name}</b>
                   <span>
-                    {pendingBase !== null
-                      ? null
-                      : cap
-                        ? percent(t.rate)
-                        : "未設定"}
+                    {cap ? (
+                      <strong>額度 {money(t.amount ?? pendingBase)}</strong>
+                    ) : (
+                      "未設定"
+                    )}
                   </span>
                   <button
                     aria-label={"編輯" + name}
@@ -1086,27 +1086,18 @@ export function Planning(p: Props) {
                     {t.used === null && t.pending.length
                       ? "待確認"
                       : money(t.used)}
+                    {t.rate !== null && <> · {percent(t.rate)}</>}
                   </small>
                   {t.pending.length > 0 ? (
                     <small>{t.pending.length} 筆待確認</small>
                   ) : (
-                    cap &&
-                    pendingBase === null && (
+                    t.left !== null && (
                       <small>
-                        {t.left !== null && t.left < 0 ? "超支" : "剩餘"}{" "}
-                        {money(t.left === null ? null : Math.abs(t.left))}
+                        {t.left < 0 ? "超支" : "剩餘"} {money(Math.abs(t.left))}
                       </small>
                     )
                   )}
                 </div>
-                {cap && (
-                  <small>
-                    額度 {money(t.amount ?? pendingBase)}
-                    {pendingBase === null && (
-                      <> · 本月調整 {money(cap.adjustment)}</>
-                    )}
-                  </small>
-                )}
                 {items.length > 0 && (
                   <BudgetRows
                     {...group}
