@@ -135,6 +135,24 @@ for (const width of [360, 390, 430, 1440]) {
   await page.getByText(/原餐點已變動/).waitFor();
   await click("取消");
   assert.equal(JSON.stringify(rows), history);
+  favorites.push(
+    ...["香蕉", "芭樂", "水煮蛋", "鮮奶", "白飯", "花椰菜", "核桃"].map(
+      (name) => [name + "（1份）", "100", "5", "10", "4", "秤重"],
+    ),
+  );
+  await click("更新");
+  await page.getByText("香蕉", { exact: true }).waitFor();
+  assert.equal(await page.locator(".foodGroup").count(), 7);
+  assert.equal(
+    await page
+      .locator(".foodGroup")
+      .filter({ hasText: "水果類" })
+      .locator("section")
+      .count(),
+    2,
+  );
+  await page.getByText("香蕉", { exact: true }).click();
+  await page.getByText("香蕉（1份）", { exact: true }).waitFor();
   assert(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

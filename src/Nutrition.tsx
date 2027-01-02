@@ -1,9 +1,55 @@
 import { useState, useEffect, useRef } from "react";
-import { Flame, Beef, Wheat, Droplet, Camera, Plus } from "lucide-react";
+import {
+  Flame,
+  Beef,
+  Wheat,
+  Droplet,
+  Camera,
+  Plus,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { prepareGoogle, requestMealEditor } from "./finance/oauth";
 import "./nutrition.css";
 
 type Row = string[];
+const groups: [string, RegExp, string][] = [
+  [
+    "全穀雜糧類",
+    /飯|米|粥|麵|吐司|燕麥|地瓜|馬鈴薯|玉米|南瓜|芋頭|饅頭|蕎麥|紅豆|綠豆/,
+    "#ca892d",
+  ],
+  [
+    "豆魚蛋肉類",
+    /雞|豬|牛肉|羊肉|鴨|肉|蛋|魚|鮭|鮪|蝦|蟹|豆漿|豆腐|豆乾|毛豆|黑豆|黃豆|乳清|花枝|魷/,
+    "#d26b55",
+  ],
+  ["乳品類", /牛奶|鮮乳|鮮奶|優格|優酪|起司|乳酪|奶粉|保久乳/, "#679eda"],
+  [
+    "蔬菜類",
+    /菜|青江|花椰|菠菜|筍|菇|蘑|瓜|蘿蔔|青椒|甜椒|茄子|番茄|蕃茄|洋蔥|木耳/,
+    "#509b67",
+  ],
+  [
+    "水果類",
+    /香蕉|芭樂|番石榴|橘|柳丁|柳橙|蘋果|葡萄|莓|梨|奇異果|鳳梨|西瓜|木瓜|哈密瓜|芒果|桃|荔枝|柑|柚|棗|櫻|檸檬|火龍果|蓮霧/,
+    "#cf6083",
+  ],
+  [
+    "油脂與堅果種子類",
+    /堅果|核桃|腰果|杏仁|花生|酪梨|芝麻|橄欖油|奶油|葵花|南瓜子|奇亞籽|食用油/,
+    "#9773be",
+  ],
+  ["組合餐／未分類", /$^/, "#8794a6"],
+];
+function groupIndex(name: string) {
+  const title = name.split(/[（(]/)[0];
+  if (/[、+＋]|套餐|便當/.test(title)) return 6;
+  if (/南瓜子|核桃/.test(title)) return 5;
+  if (/西瓜|木瓜|哈密瓜/.test(title)) return 4;
+  const found = groups.findIndex(([, pattern]) => pattern.test(title));
+  return found < 0 ? 6 : found;
+}
 const labels = ["熱量", "蛋白質", "碳水", "脂肪"];
 const sources: Record<string, string> = {
   營養標示: "高",
@@ -566,47 +612,76 @@ export function Nutrition() {
                 </section>
               )}
               {!open &&
-                favorites.map(
-                  (r, i) =>
-                    r[0]?.trim() && (
-                      <section key={i}>
-                        <h2>{r[0]}</h2>
-                        <p>
-                          {r[1]} kcal · 蛋白質 {r[2]} g · 碳水 {r[3]} g · 脂肪{" "}
-                          {r[4]} g
-                        </p>
-                        <small>{r[5] || "未標示來源"}</small>
-                        <div className="mline">
-                          <button
-                            className="solid"
-                            disabled={busy}
-                            onClick={() => {
-                              message("");
-                              setTab(0);
-                              begin();
-                              setDraft(fromFavorite(r));
-                            }}
-                          >
-                            帶入記一餐
-                          </button>
-                          <button
-                            disabled={busy}
-                            onClick={() => startFavorite(r, i)}
-                          >
-                            編輯
-                          </button>
-                          <button
-                            disabled={busy}
-                            onClick={() =>
-                              writeFavorite(true, { row: r, index: i })
-                            }
-                          >
-                            刪除
-                          </button>
-                        </div>
-                      </section>
-                    ),
-                )}
+                groups.map(([label, , tone], g) => {
+                  const items = favorites
+                    .map((r, i) => ({ r, i }))
+                    .filter(({ r }) => r[0]?.trim() && groupIndex(r[0]) === g);
+                  if (!items.length) return null;
+                  return (
+                    <div className="foodGroup" key={label}>
+                      <h2>
+                        <i style={{ background: tone }} />
+                        {label} <small>{items.length}</small>
+                      </h2>
+                      <div className="foodGrid">
+                        {items.map(({ r, i }) => {
+                          const title = r[0].split(/[（(]/)[0] || r[0];
+                          return (
+                            <section key={i}>
+                              <details>
+                                <summary>
+                                  <b>{title}</b>
+                                  <small>
+                                    {r[1]} kcal · 蛋白質 {r[2]} g
+                                  </small>
+                                </summary>
+                                {title !== r[0] && <p>{r[0]}</p>}
+                                <p>
+                                  碳水 {r[3]} g · 脂肪 {r[4]} g
+                                </p>
+                                <small>{r[5] || "未標示來源"}</small>
+                              </details>
+                              <div>
+                                <button
+                                  className="solid"
+                                  aria-label="帶入記一餐"
+                                  title="帶入記一餐"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    message("");
+                                    setTab(0);
+                                    begin();
+                                    setDraft(fromFavorite(r));
+                                  }}
+                                >
+                                  <Plus size={18} />
+                                </button>
+                                <button
+                                  aria-label="編輯"
+                                  title="編輯"
+                                  disabled={busy}
+                                  onClick={() => startFavorite(r, i)}
+                                >
+                                  <Pencil size={16} />
+                                </button>
+                                <button
+                                  aria-label="刪除"
+                                  title="刪除"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    writeFavorite(true, { row: r, index: i })
+                                  }
+                                >
+                                  <Trash2 size={16} />
+                                </button>
+                              </div>
+                            </section>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
             </>
           ) : tab === 1 ? (
             <section>
