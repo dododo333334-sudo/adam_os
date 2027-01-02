@@ -31,6 +31,9 @@ for (const width of [360, 390, 430, 1440]) {
       },
     };
   });
+  const favorites = [
+    ["餐點與份量", "熱量 (kcal)", "蛋白質 (g)", "碳水 (g)", "脂肪 (g)", "來源"],
+  ];
   const rows = [Array(10).fill("").concat("紀錄 ID")];
   await page.route("https://sheets.googleapis.com/**", async (route) => {
     const r = route.request();
@@ -46,14 +49,20 @@ for (const width of [360, 390, 430, 1440]) {
             ],
             [["日期", "課表"]],
             [],
-            [],
+            favorites,
             [],
           ].map((values) => ({ values })),
         },
       });
     }
     const row = r.postDataJSON().values[0];
-    if (r.method() === "POST") rows.push(row);
+    if (decodeURIComponent(r.url()).includes("常用餐點!")) {
+      assert.equal(r.method(), "PUT");
+      assert(
+        decodeURIComponent(r.url()).includes("A2:F2?valueInputOption=RAW"),
+      );
+      favorites[1] = row.map(String);
+    } else if (r.method() === "POST") rows.push(row);
     else rows[1] = row;
     await route.fulfill({ json: {} });
   });
@@ -80,6 +89,58 @@ for (const width of [360, 390, 430, 1440]) {
   await click("儲存餐點");
   await page.getByText(/剩 1150/).waitFor();
   assert.equal(rows.length, 2);
+  const history = JSON.stringify(rows);
+  await click("存為常用餐點");
+  await page.getByLabel("食物與份量").fill("固定早餐");
+  await click("儲存常用餐點");
+  await click("編輯");
+  await page.locator("form input[type=number]").first().fill("500");
+  await click("儲存常用餐點");
+  await click("帶入記一餐");
+  assert.equal(
+    await page.locator("form input[type=number]").first().inputValue(),
+    "500",
+  );
+  await click("取消");
+  await click("常用餐點");
+  page.once("dialog", (d) => d.dismiss());
+  await click("刪除");
+  await page.getByText("固定早餐", { exact: true }).waitFor();
+  page.once("dialog", (d) => d.accept());
+  await click("刪除");
+  await page.getByText(/已刪除常用餐點/).waitFor();
+  await click("新增餐點");
+  await page.getByLabel("食物與份量").fill("固定早餐");
+  for (const [i, v] of ["350", "18", "40", "13"].entries())
+    await page.locator("form input[type=number]").nth(i).fill(v);
+  await click("儲存常用餐點");
+  await click("每日飲食");
+  await click("記一餐");
+  await page
+    .getByLabel("帶入常用餐點或食物")
+    .selectOption({ label: "固定早餐" });
+  assert.equal(
+    await page.locator("form input[type=number]").first().inputValue(),
+    "350",
+  );
+  await click("取消");
+  await click("存為常用餐點");
+  await page.getByLabel("食物與份量").fill("固定早餐");
+  await click("儲存常用餐點");
+  await page.getByText(/已有同名餐點/).waitFor();
+  await click("取消");
+  await click("編輯");
+  favorites[1][0] = "外部更新";
+  await click("儲存常用餐點");
+  await page.getByText(/原餐點已變動/).waitFor();
+  await click("取消");
+  assert.equal(JSON.stringify(rows), history);
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  await click("每日飲食");
   assert(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

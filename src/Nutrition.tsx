@@ -13,6 +13,22 @@ const sources: Record<string, string> = {
   文字估算: "低",
 };
 const blank = ["早餐", "", "", "", "", "", "文字估算", ""];
+const favoriteHeader = [
+  "餐點與份量",
+  "熱量 (kcal)",
+  "蛋白質 (g)",
+  "碳水 (g)",
+  "脂肪 (g)",
+  "來源",
+];
+function fromFavorite(r: Row, meal = "早餐") {
+  return [
+    meal,
+    ...Array.from({ length: 5 }, (_, i) => r[i] ?? ""),
+    Object.hasOwn(sources, r[5]) ? r[5] : "文字估算",
+    "",
+  ];
+}
 const ranges = [
   "飲食明細!A:K",
   "飲食目標!A:G",
@@ -114,7 +130,7 @@ export function Nutrition() {
     if (!response.ok) throw Error("試算表存取失敗，請檢查權限與分頁。");
     return response.json();
   }
-  async function read() {
+  async function read(checkFavorites = false) {
     const result = await api(
       ":batchGet?" + new URLSearchParams(ranges.map((r) => ["ranges", r])),
     );
@@ -127,6 +143,11 @@ export function Nutrition() {
       tables[2][0]?.[1] !== "課表"
     )
       throw Error("請使用已設定飲食明細的健身紀錄試算表。");
+    if (
+      checkFavorites &&
+      !favoriteHeader.every((h, i) => tables[4]?.[0]?.[i] === h)
+    )
+      throw Error("常用餐點欄位已變動，未寫入。");
     return tables.map((t) => t.slice(1));
   }
   async function run(action: () => Promise<void>) {
@@ -192,6 +213,77 @@ export function Nutrition() {
     favorites = [],
     foods = [],
   ] = data || [];
+  const choices = [...favorites, ...foods].filter((r) => r[0]?.trim());
+  const [target, setTarget] = useState<{ index: number; row: Row }>();
+  const managing = tab === 3;
+  function startFavorite(row?: Row, index = -1) {
+    message("");
+    setTab(3);
+    setTarget(row && index >= 0 ? { index, row } : undefined);
+    setDraft(row ? fromFavorite(row) : blank);
+    setOpen(true);
+    requestAnimationFrame(() => form.current?.querySelector("input")?.focus());
+  }
+  function writeFavorite(remove = false, selected = target) {
+    if (
+      remove &&
+      (!selected ||
+        !confirm("確定刪除「" + selected.row[0] + "」？已記錄的餐點會保留。"))
+    )
+      return;
+    run(async () => {
+      const fresh = await read(true);
+      const list = fresh[4];
+      if (
+        selected &&
+        JSON.stringify(list[selected.index]) !== JSON.stringify(selected.row)
+      ) {
+        setData(fresh);
+        throw Error("原餐點已變動，請取消後重新選取。");
+      }
+      const name = draft[1].trim();
+      if (
+        !remove &&
+        list.some((r, i) => i !== selected?.index && r[0]?.trim() === name)
+      ) {
+        setData(fresh);
+        throw Error("已有同名餐點，請更名或編輯原餐點。");
+      }
+      const index = selected?.index ?? list.findIndex((r) => !r.some(Boolean));
+      const n = (index < 0 ? list.length : index) + 2;
+      const values = remove
+        ? Array(6).fill("")
+        : [name, ...draft.slice(2, 6).map(Number), draft[6]];
+      await api(
+        encodeURIComponent("常用餐點!A" + n + ":F" + n) +
+          "?valueInputOption=RAW",
+        "PUT",
+        values,
+      );
+      setOpen(false);
+      setTarget(undefined);
+      try {
+        const latest = await read(true);
+        setData(latest);
+        const result = latest[4][n - 2] || [];
+        message(
+          (
+            remove
+              ? !result.some(Boolean)
+              : result[0] === name &&
+                result[5] === draft[6] &&
+                values.slice(1, 5).every((v, i) => Number(result[i + 1]) === v)
+          )
+            ? remove
+              ? "已刪除常用餐點。"
+              : "已儲存常用餐點。"
+            : "請更新後核對常用餐點。",
+        );
+      } catch {
+        message("已寫入，請更新核對，勿重複送出。");
+      }
+    });
+  }
   const events = rows.filter((r) => r[0] === date),
     meals = events.filter((r) => r[1] !== "完成");
   const closed = events.at(-1)?.[1] === "完成";
@@ -265,6 +357,119 @@ export function Nutrition() {
       }
     });
   }
+  const editor = open && (
+    <form
+      ref={form}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (draft[1].trim()) {
+          if (managing) writeFavorite();
+          else save();
+        }
+      }}
+    >
+      <fieldset disabled={busy}>
+        {!managing && (
+          <>
+            <label>
+              餐別
+              <select
+                value={draft[0]}
+                onChange={(e) => change(0, e.target.value)}
+              >
+                {["早餐", "午餐", "晚餐", "點心", "宵夜"].map((a) => (
+                  <option key={a}>{a}</option>
+                ))}
+              </select>
+            </label>
+            {choices.length > 0 && (
+              <label>
+                帶入常用餐點或食物
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const r = choices[Number(e.target.value)];
+                    if (r) setDraft(fromFavorite(r, draft[0]));
+                  }}
+                >
+                  <option value="" disabled>
+                    選擇一份
+                  </option>
+                  {choices.map((r, i) => (
+                    <option key={i} value={i}>
+                      {r[0]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </>
+        )}
+        <label>
+          食物與份量
+          <input
+            required
+            pattern=".*\S.*"
+            value={draft[1]}
+            onChange={(e) => change(1, e.target.value)}
+            placeholder="白飯一碗、雞腿一支、青菜半碗"
+          />
+        </label>
+        <div className="numbers">
+          {labels.map((l, i) => (
+            <label key={l}>
+              {l} ({i ? "g" : "kcal"})
+              <input
+                required
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.1"
+                value={draft[i + 2]}
+                onChange={(e) => change(i + 2, e.target.value)}
+              />
+            </label>
+          ))}
+        </div>
+        <label>
+          資料來源
+          <select value={draft[6]} onChange={(e) => change(6, e.target.value)}>
+            {Object.entries(sources).map(([s, v]) => (
+              <option key={s} value={s}>
+                {s} · 可信度{v}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!managing && (
+          <label>
+            備註
+            <input
+              placeholder="已含續飯半碗，雞皮沒吃"
+              value={draft[7]}
+              onChange={(e) => change(7, e.target.value)}
+            />
+          </label>
+        )}
+        <div className="mline">
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              setEdit(undefined);
+              setTarget(undefined);
+              message("");
+            }}
+          >
+            取消
+          </button>
+          <button className="solid">
+            {managing ? "儲存常用餐點" : "儲存餐點"}
+          </button>
+        </div>
+      </fieldset>
+    </form>
+  );
   return (
     <div className="meal">
       <div className="mline">
@@ -319,18 +524,91 @@ export function Nutrition() {
             </span>
           </div>
           <div className="choices">
-            {["每日飲食", "近七天", "教練目標"].map((s, i) => (
+            {["每日飲食", "近七天", "教練目標", "常用餐點"].map((s, i) => (
               <button
                 key={s}
                 aria-pressed={tab === i}
-                disabled={open}
-                onClick={() => setTab(i)}
+                disabled={open || busy}
+                onClick={() => {
+                  setTab(i);
+                  message("");
+                }}
               >
                 {s}
               </button>
             ))}
           </div>
-          {tab === 1 ? (
+          {managing ? (
+            <>
+              <div className="mline">
+                <h2>
+                  {open
+                    ? target
+                      ? "編輯常用餐點"
+                      : "新增常用餐點"
+                    : "常用餐點"}
+                </h2>
+                {!open && (
+                  <button
+                    className="solid"
+                    disabled={busy}
+                    onClick={() => startFavorite()}
+                  >
+                    <Plus size={18} />
+                    新增餐點
+                  </button>
+                )}
+              </div>
+              {editor}
+              {!open && !favorites.some((r) => r[0]?.trim()) && (
+                <section>
+                  把固定早餐或常喝的飲料存成一份，下次記一餐就能直接帶入。
+                </section>
+              )}
+              {!open &&
+                favorites.map(
+                  (r, i) =>
+                    r[0]?.trim() && (
+                      <section key={i}>
+                        <h2>{r[0]}</h2>
+                        <p>
+                          {r[1]} kcal · 蛋白質 {r[2]} g · 碳水 {r[3]} g · 脂肪{" "}
+                          {r[4]} g
+                        </p>
+                        <small>{r[5] || "未標示來源"}</small>
+                        <div className="mline">
+                          <button
+                            className="solid"
+                            disabled={busy}
+                            onClick={() => {
+                              message("");
+                              setTab(0);
+                              begin();
+                              setDraft(fromFavorite(r));
+                            }}
+                          >
+                            帶入記一餐
+                          </button>
+                          <button
+                            disabled={busy}
+                            onClick={() => startFavorite(r, i)}
+                          >
+                            編輯
+                          </button>
+                          <button
+                            disabled={busy}
+                            onClick={() =>
+                              writeFavorite(true, { row: r, index: i })
+                            }
+                          >
+                            刪除
+                          </button>
+                        </div>
+                      </section>
+                    ),
+                )}
+            </>
+          ) : tab === 1 ? (
             <section>
               <h2>七日紀錄</h2>
               <p>僅將標記完成的日期納入平均。</p>
@@ -439,119 +717,7 @@ export function Nutrition() {
                       </button>
                     )}
                   </div>
-                  {open && (
-                    <form
-                      ref={form}
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (draft[1].trim()) save();
-                      }}
-                    >
-                      <fieldset disabled={busy}>
-                        <label>
-                          餐別
-                          <select
-                            value={draft[0]}
-                            onChange={(e) => change(0, e.target.value)}
-                          >
-                            {["早餐", "午餐", "晚餐", "點心", "宵夜"].map(
-                              (a) => (
-                                <option key={a}>{a}</option>
-                              ),
-                            )}
-                          </select>
-                        </label>
-                        {favorites.length + foods.length > 0 && (
-                          <label>
-                            帶入常用餐點或食物
-                            <select
-                              value=""
-                              onChange={(e) => {
-                                const r = [...favorites, ...foods][
-                                  Number(e.target.value)
-                                ];
-                                if (r)
-                                  setDraft([
-                                    draft[0],
-                                    ...r.slice(0, 5),
-                                    sources[r[5]] ? r[5] : "文字估算",
-                                    "",
-                                  ]);
-                              }}
-                            >
-                              <option value="" disabled>
-                                選擇一份
-                              </option>
-                              {[...favorites, ...foods].map((r, i) => (
-                                <option key={i} value={i}>
-                                  {r[0]}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        )}
-                        <label>
-                          食物與份量
-                          <input
-                            required
-                            pattern=".*\S.*"
-                            value={draft[1]}
-                            onChange={(e) => change(1, e.target.value)}
-                            placeholder="白飯一碗、雞腿一支、青菜半碗"
-                          />
-                        </label>
-                        <div className="numbers">
-                          {labels.map((l, i) => (
-                            <label key={l}>
-                              {l} ({i ? "g" : "kcal"})
-                              <input
-                                required
-                                type="number"
-                                inputMode="decimal"
-                                min="0"
-                                step="0.1"
-                                value={draft[i + 2]}
-                                onChange={(e) => change(i + 2, e.target.value)}
-                              />
-                            </label>
-                          ))}
-                        </div>
-                        <label>
-                          資料來源
-                          <select
-                            value={draft[6]}
-                            onChange={(e) => change(6, e.target.value)}
-                          >
-                            {Object.entries(sources).map(([s, v]) => (
-                              <option key={s} value={s}>
-                                {s} · 可信度{v}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label>
-                          備註
-                          <input
-                            placeholder="已含續飯半碗，雞皮沒吃"
-                            value={draft[7]}
-                            onChange={(e) => change(7, e.target.value)}
-                          />
-                        </label>
-                        <div className="mline">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpen(false);
-                              setEdit(undefined);
-                            }}
-                          >
-                            取消
-                          </button>
-                          <button className="solid">儲存餐點</button>
-                        </div>
-                      </fieldset>
-                    </form>
-                  )}
+                  {editor}
                   {!meals.length && !open && (
                     <section>
                       <Camera />
@@ -576,6 +742,12 @@ export function Nutrition() {
                         {r[3]} kcal · 蛋白質 {r[4]} g · 碳水 {r[5]} g · 脂肪{" "}
                         {r[6]} g
                       </p>
+                      <button
+                        disabled={busy || open}
+                        onClick={() => startFavorite([...r.slice(2, 7), r[7]])}
+                      >
+                        存為常用餐點
+                      </button>
                       <small>
                         {r[7]} ／ 可信度{r[8]}　{r[9]}
                       </small>
