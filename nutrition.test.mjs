@@ -11,12 +11,21 @@ for (const width of [360, 390, 430, 1440]) {
   page.setDefaultTimeout(4000);
   page.on("pageerror", console.error);
   await page.addInitScript(() => {
+    window.prompts = [];
     window.google = {
       accounts: {
         oauth2: {
           initTokenClient: (o) => ({
-            requestAccessToken: () =>
-              o.callback({ access_token: "mock", scope: o.scope }),
+            requestAccessToken: () => {
+              window.prompts.push(o.prompt);
+              if (o.prompt === "none" && sessionStorage.block)
+                return o.error_callback({ type: "popup_failed_to_open" });
+              o.callback({
+                access_token: "mock",
+                expires_in: 3600,
+                scope: o.scope,
+              });
+            },
           }),
         },
       },
@@ -83,6 +92,24 @@ for (const width of [360, 390, 430, 1440]) {
   await page.getByText(/已完成/).waitFor();
   await click("近七天");
   await page.getByText(/1 天平均 · 850/).waitFor();
+  await page.evaluate(() => (location.hash = ""));
+  await page.locator(".folders").waitFor();
+  await page.evaluate(() => (location.hash = "/nutrition"));
+  await page.getByText(/已完成/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.prompts), [
+    "select_account",
+  ]);
+  await page.reload();
+  await page.getByText(/已完成/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.prompts), ["none"]);
+  await page.evaluate(() => (sessionStorage.block = "yes"));
+  await page.reload();
+  await page.getByText(/無法自動連線/).waitFor();
+  await click("使用 Google 連接");
+  await click("中斷連線並清除試算表 ID");
+  await page.reload();
+  await page.getByText("使用 Google 連接").waitFor();
+  assert.deepEqual(await page.evaluate(() => window.prompts), []);
   console.log(width, "passed");
   await page.close();
 }
