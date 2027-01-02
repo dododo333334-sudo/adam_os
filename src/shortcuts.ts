@@ -27,6 +27,13 @@ const destinations = new Map([
 ]);
 
 export function shortcut(t: Tool): LinkTool {
+  if (t.id === "t13" && t.name === "家庭庫存" && !t.url) {
+    return {
+      ...t,
+      url: "https://dododo333334-sudo.github.io/home-stock/",
+      keywords: "家用庫存 HomeStock 補貨",
+    };
+  }
   const target = destinations.get(t.id);
   if (!target || t.url) return t;
   const [path, center, keywords] = target;
