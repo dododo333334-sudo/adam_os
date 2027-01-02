@@ -33,6 +33,31 @@ function saved() {
     return "";
   }
 }
+// Only the sheet ID persists. Never share a grant with finance or another sheet.
+type Session = { id: string; token: string; until: number };
+let session: Session | undefined;
+let expiry = 0;
+function forget() {
+  clearTimeout(expiry);
+  session = undefined;
+}
+async function authorize(automatic: boolean) {
+  await prepareGoogle();
+  let timer = 0;
+  try {
+    return await Promise.race([
+      requestMealEditor(automatic),
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(
+          () => reject(Error("timeout")),
+          automatic ? 10000 : 90000,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 export function Nutrition() {
   const [link, setLink] = useState(saved),
     [date, setDate] = useState(day),
@@ -43,11 +68,17 @@ export function Nutrition() {
   const [draft, setDraft] = useState<Row>(blank),
     [edit, setEdit] = useState<Row>(),
     [open, setOpen] = useState(false);
-  const grant = useRef(""),
+  const grant = useRef<Session | undefined>(undefined),
+    active = useRef(false),
     lock = useRef(false),
     form = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    prepareGoogle().catch(() => message("Google 載入失敗，請重新整理。"));
+    active.current = true;
+    if (id && saved() === id) connect(true);
+    else prepareGoogle().catch(() => message("Google 載入失敗，請重新整理。"));
+    return () => {
+      active.current = false;
+    };
   }, []);
   const id = link
     .trim()
@@ -55,6 +86,11 @@ export function Nutrition() {
       /^(?:https:\/\/docs\.google\.com\/spreadsheets\/d\/)?([\w-]{20,})(?:[/?#].*)?$/,
     )?.[1];
   async function api(path: string, method = "GET", row?: (string | number)[]) {
+    const current = grant.current;
+    if (!current || current.id !== id || current.until <= Date.now()) {
+      grant.current = undefined;
+      throw Error("請重新授權後再操作。");
+    }
     const response = await fetch(
       "https://sheets.googleapis.com/v4/spreadsheets/" +
         id +
@@ -64,14 +100,15 @@ export function Nutrition() {
       {
         method,
         headers: {
-          Authorization: "Bearer " + grant.current,
+          Authorization: "Bearer " + current.token,
           ...(row ? { "Content-Type": "application/json" } : {}),
         },
         body: row ? JSON.stringify({ values: [row] }) : undefined,
       },
     );
     if (response.status === 401) {
-      grant.current = "";
+      if (session === current) forget();
+      grant.current = undefined;
       throw Error("請重新授權後再操作。");
     }
     if (!response.ok) throw Error("試算表存取失敗，請檢查權限與分頁。");
@@ -110,14 +147,35 @@ export function Nutrition() {
       setBusy(false);
     }
   }
-  function connect() {
+  function connect(automatic = false) {
     run(async () => {
       if (!id) throw Error("請貼上健身紀錄 Google 試算表網址。");
-      if (!grant.current) {
-        await prepareGoogle();
-        grant.current = (await requestMealEditor()).access_token || "";
+      if (session?.id === id && session.until > Date.now()) {
+        grant.current = session;
+      } else {
+        const result = await authorize(automatic).catch(() => {
+          throw Error(
+            automatic
+              ? "無法自動連線，請按「使用 Google 連接」。"
+              : "授權未完成，請再試一次。",
+          );
+        });
+        if (!active.current) return;
+        const lifetime = Number(result.expires_in) * 1000;
+        if (!result.access_token || !Number.isFinite(lifetime) || lifetime <= 0)
+          throw Error("授權已失效，請重新連接。");
+        grant.current = {
+          id,
+          token: result.access_token,
+          until: Date.now() + lifetime,
+        };
       }
       const next = await read();
+      if (!active.current || !grant.current || (automatic && saved() !== id))
+        return;
+      forget();
+      session = grant.current;
+      expiry = window.setTimeout(forget, session.until - Date.now());
       setData(next);
       try {
         localStorage.setItem("adam-os.meals", id);
@@ -212,26 +270,30 @@ export function Nutrition() {
       <div className="mline">
         <h1>飲食管理</h1>
         {data && (
-          <button disabled={busy} onClick={connect}>
+          <button disabled={busy} onClick={() => connect()}>
             {grant.current ? "更新" : "重新授權"}
           </button>
         )}
       </div>
       <div role="status">{busy ? "同步中…" : msg}</div>
-      {!data ? (
+      {!data && busy ? null : !data ? (
         <section>
           <h2>連接健身紀錄</h2>
-          <p>使用 Google 帳號授權讀寫試算表。此裝置只記住試算表 ID。</p>
+          <p>
+            使用 Google 帳號授權讀寫試算表。此裝置只記住試算表
+            ID，下次開啟會自動嘗試連線。
+          </p>
           <label>
             試算表網址
             <input
               type="text"
+              disabled={busy}
               value={link}
               onChange={(e) => setLink(e.target.value)}
               placeholder="貼上 workout-log 網址"
             />
           </label>
-          <button className="solid" disabled={busy} onClick={connect}>
+          <button className="solid" disabled={busy} onClick={() => connect()}>
             使用 Google 連接
           </button>
         </section>
@@ -531,7 +593,8 @@ export function Nutrition() {
           <button
             disabled={busy}
             onClick={() => {
-              grant.current = "";
+              forget();
+              grant.current = undefined;
               setData(undefined);
               setLink("");
               setEdit(undefined);

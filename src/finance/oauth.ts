@@ -193,9 +193,9 @@ export function requestSheetReader(automatic: boolean) {
     "https://www.googleapis.com/auth/spreadsheets.readonly",
   );
 }
-export function requestMealEditor() {
+export function requestMealEditor(automatic = false) {
   return requestSheetGrant(
-    false,
+    automatic,
     "https://www.googleapis.com/auth/spreadsheets",
   );
 }
