@@ -58,6 +58,7 @@ import "./style.css";
 import { Fitness, fitnessTabs, fitnessIcons } from "./Fitness";
 import { onLock } from "./finance/session";
 import { Finance, financeCounts } from "./finance/Finance";
+import { Nutrition } from "./Nutrition";
 import { Scooter, serviceCount } from "./Scooter";
 import { Household } from "./Household";
 import { houseCount } from "./household";
@@ -79,6 +80,7 @@ const routes = [
   "#/vehicles/jet-sl",
   "#/home/devices",
   "#/home/maintenance",
+  "#/nutrition",
 ];
 const spendingRoute = "#/finance/alerts";
 function currentPage(hash: string) {
@@ -534,6 +536,8 @@ function App() {
           />
         ) : fitness ? (
           <Fitness tab={page - 4} tool={entry} date={date} home={() => go(0)} />
+        ) : page === 17 ? (
+          <Nutrition />
         ) : scooter ? (
           <Scooter />
         ) : page === 15 || page === 16 ? (

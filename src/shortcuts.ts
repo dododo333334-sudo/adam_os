@@ -17,6 +17,7 @@ export type LinkTool = Tool & {
 const destinations = new Map([
   ["t1", ["#/fitness", "健身中心", "今日訓練 訓練紀錄"]],
   ["t2", ["#/fitness/body", "健身中心", "身體變化 體重 體脂"]],
+  ["t3", ["#/nutrition", "每日營養", "營養 熱量 蛋白質 餐點"]],
   ["t5", [transactionRoute, "財務中心", "交易查詢 記一筆"]],
   ["t6", [accountRoutes[0], "財務中心", "帳戶管理"]],
   ["t8", [accountRoutes[1], "財務中心", "刷卡 卡費"]],

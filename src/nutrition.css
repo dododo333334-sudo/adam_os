@@ -1,0 +1,137 @@
+.meal {
+  max-width: 880px;
+  margin: 18px auto 110px;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.meal :is(section, form, .choices) {
+  padding: 18px;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+.meal h1 {
+  font-size: 26px;
+  font-weight: 750;
+}
+.meal h2 {
+  font-size: 18px;
+  font-weight: 700;
+}
+.meal :is(section, fieldset, label) {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.meal :is(input, select, button, a) {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 16px;
+  max-width: 100%;
+  min-width: 0;
+}
+.meal button {
+  flex-shrink: 0;
+}
+.meal :is(input, select) {
+  width: 100%;
+  box-sizing: border-box;
+}
+.meal input[type="date"] {
+  width: 165px;
+}
+.meal :focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+.meal .mline,
+.meal .choices {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.meal .choices {
+  padding: 5px;
+  gap: 3px;
+}
+.meal .choices button {
+  flex: 1;
+  padding: 6px 2px;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+}
+.meal .solid,
+.meal .choices [aria-pressed="true"] {
+  background: #206058;
+  color: white;
+}
+.meal .macros,
+.meal .numbers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.meal .macros section {
+  --tone: #e88b36;
+  display: block;
+  padding: 15px;
+  background: linear-gradient(
+    220deg,
+    color-mix(in srgb, var(--tone) 19%, var(--card)),
+    var(--card) 75%
+  );
+}
+.meal .macros section:nth-child(2) {
+  --tone: #d75276;
+}
+.meal .macros section:nth-child(3) {
+  --tone: #8265ce;
+}
+.meal .macros section:nth-child(4) {
+  --tone: #4087dc;
+}
+.meal .macros .mline {
+  justify-content: start;
+  font-weight: 650;
+}
+.meal .macros strong {
+  font-size: clamp(23px, 5vw, 31px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.9;
+}
+.meal progress {
+  width: 100%;
+  display: block;
+  accent-color: var(--tone);
+  height: 10px;
+  margin-bottom: 8px;
+}
+.meal small {
+  display: block;
+  font-size: 13px;
+}
+.meal [role="status"]:empty {
+  display: none;
+}
+@media (min-width: 760px) {
+  .meal .macros,
+  .meal .numbers {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .meal button {
+    transition: none;
+    transform: none;
+  }
+}
