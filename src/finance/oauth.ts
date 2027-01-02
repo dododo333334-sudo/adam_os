@@ -188,10 +188,21 @@ export function authorizeGoogle(
 
 // Keep vehicle access separate from finance sessions and request read-only access.
 export function requestSheetReader(automatic: boolean) {
+  return requestSheetGrant(
+    automatic,
+    "https://www.googleapis.com/auth/spreadsheets.readonly",
+  );
+}
+export function requestMealEditor() {
+  return requestSheetGrant(
+    false,
+    "https://www.googleapis.com/auth/spreadsheets",
+  );
+}
+function requestSheetGrant(automatic: boolean, scope: string) {
   return new Promise<Grant>((resolve, reject) => {
     const oauth = gis();
     if (!oauth) return reject(Error("google"));
-    const scope = "https://www.googleapis.com/auth/spreadsheets.readonly";
     oauth
       .initTokenClient({
         client_id: clientId,
