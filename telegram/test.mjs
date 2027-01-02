@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import vm from "node:vm";
@@ -171,6 +172,10 @@ const api = vm.createContext({
     },
   },
 });
+assert.equal(
+  readFileSync(new URL("AdamNotifications.gs", import.meta.url), "utf8"),
+  build(),
+);
 vm.runInContext(build(), api);
 const send = api.checkAdamNotifications;
 assert.throws(send, /收件人/);

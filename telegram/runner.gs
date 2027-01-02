@@ -51,8 +51,7 @@ function adamNotice_(mode) {
     throw Error("Telegram 連線或傳送失敗，請檢查私人對話與 Bot 設定。");
   }
   function open(key) {
-    const defaults = { HOUSE: "", JET: "", LEDGER: "", SETTINGS: "" };
-    const id = defaults[key] || props.getProperty("ADAM_" + key + "_ID");
+    const id = props.getProperty("ADAM_" + key + "_ID");
     require_(id && /^[\w-]{20,120}$/.test(id), "尚未設定來源");
     return SpreadsheetApp.openById(id);
   }

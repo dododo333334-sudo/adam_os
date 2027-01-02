@@ -63,4 +63,4 @@ export function build() {
   return code;
 }
 if (process.argv[1] === fileURLToPath(import.meta.url))
-  writeFileSync("AdamNotifications.gs", build());
+  writeFileSync(new URL("AdamNotifications.gs", import.meta.url), build());

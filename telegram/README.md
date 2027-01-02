@@ -2,8 +2,8 @@
 
 在既有且僅本人可編輯的 HomeStock Apps Script 專案新增獨立檔案。GitHub Pages 不執行此排程。不要把這份程式貼入財務 API，不用更新 HomeStock 網頁部署或重跑 setupNotify。
 
-1. 在 Adam OS 根目錄執行 `npm ci`、`node telegram/test.mjs` 和 `node telegram/build.mjs`。把產生的 AdamNotifications.gs 貼到私人「家庭庫存」綁定專案的同名新檔，保留 Code.gs。只在私人副本設定來源。
-2. 沿用原指令碼屬性 TELEGRAM_BOT_TOKEN 和 TELEGRAM_CHAT_ID。其他四個屬性如下，值皆為試算表 ID。若使用已填入四個來源的私人安裝檔，免填這四項。不要將私人安裝檔、網址、ID 或權杖提交到 GitHub。
+1. 直接使用本目錄的 AdamNotifications.gs，或在 Adam OS 根目錄執行 `npm ci`、`node telegram/test.mjs` 和 `node telegram/build.mjs`。把 AdamNotifications.gs 貼到私人「家庭庫存」綁定專案的同名新檔，保留 Code.gs。只在私人副本設定來源。
+2. 沿用原指令碼屬性 TELEGRAM_BOT_TOKEN 和 TELEGRAM_CHAT_ID。其他四個屬性如下，值皆為試算表 ID。不要將私人安裝檔、網址、ID 或權杖提交到 GitHub。
    - ADAM_HOUSE_ID 對應家電與居家維護
    - ADAM_JET_ID 對應 JET SL 加油與保養
    - ADAM_LEDGER_ID 對應記帳本
